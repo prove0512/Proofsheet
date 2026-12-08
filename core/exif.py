@@ -94,10 +94,23 @@ def parse_taken_at(date_str: str | None, subsec: str | int | None) -> datetime |
     return dt
 
 
+def call_exiftool(args: list[str], binary: bool = False, timeout: float | None = None):
+    """ExifTool 실행. 인자는 명령줄이 아니라 UTF-8 인자 파일(stdin)로 넘긴다.
+
+    Windows 명령줄은 한글 경로('25-06-14 르망')를 시스템 코드페이지로 바꿔 버려서 ExifTool이 파일을
+    못 찾는다. 인자 파일 + '-charset filename=utf8' 이면 어느 OS에서나 한글 경로가 그대로 간다.
+    """
+    data = "\n".join(["-charset", "filename=utf8", *args]).encode("utf-8")
+    r = subprocess.run([find_exiftool(), "-@", "-"], input=data, capture_output=True, timeout=timeout, **NO_WINDOW)
+    if binary:
+        return r
+    return subprocess.CompletedProcess(r.args, r.returncode, r.stdout.decode("utf-8", "replace"),
+                                       r.stderr.decode("utf-8", "replace"))
+
+
 def run_exiftool(paths: list[str]) -> list[dict]:
     """exiftool -json 실행 결과(파일별 dict 리스트)를 돌려준다."""
-    cmd = [find_exiftool(), "-json", "-fast", *TAGS, *paths]
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", **NO_WINDOW)
+    result = call_exiftool(["-json", "-fast", *TAGS, *paths])
     # exiftool은 일부 파일만 실패해도 종료코드가 1일 수 있어서, 출력이 있으면 그대로 쓴다
     if not result.stdout.strip():
         raise RuntimeError(f"exiftool 실패: {result.stderr.strip()}")

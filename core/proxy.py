@@ -80,14 +80,13 @@ FALLBACK_TAGS = {FULL: ["JpgFromRaw", "PreviewImage", "OtherImage"],
 def read_with_exiftool(p: Photo, kind: str) -> bytes | None:
     """원본 크기용은 나오는 것 중 가장 큰 JPEG, 작은 용은 첫 번째로 나오는 JPEG."""
     import subprocess
-    from core.exif import NO_WINDOW, find_exiftool
+    from core.exif import call_exiftool
     if p.nef is None:
         return None
     best = None
     for tag in FALLBACK_TAGS[kind]:
         try:
-            out = subprocess.run([find_exiftool(), "-b", f"-{tag}", str(p.nef)],
-                                 capture_output=True, timeout=30, **NO_WINDOW).stdout
+            out = call_exiftool(["-b", f"-{tag}", str(p.nef)], binary=True, timeout=30).stdout
         except (OSError, subprocess.SubprocessError, RuntimeError):
             return best
         if out[:2] == b"\xff\xd8" and len(out) > 1000:

@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from core.exif import NO_WINDOW, find_exiftool
+from core.exif import call_exiftool
 from core.library import Library
 from core.models import Photo
 from core.organize import LAYOUT
@@ -41,7 +41,7 @@ def needs_jpeg(photos: list[Photo]) -> list[Photo]:
 
 def _run(args: list[str]) -> None:
     # exiftool은 미리보기가 없는 파일이 섞여 있으면 종료코드 1을 내므로 결과 파일로 판단한다
-    subprocess.run([find_exiftool(), *args], capture_output=True, text=True, encoding="utf-8", **NO_WINDOW)
+    call_exiftool(args)
 
 
 def extract_jpegs(lib: Library, photos: list[Photo], progress=None) -> tuple[list[Path], list[Photo]]:
@@ -75,11 +75,11 @@ def extract_jpegs(lib: Library, photos: list[Photo], progress=None) -> tuple[lis
     if made:
         with tempfile.NamedTemporaryFile("w", suffix=".args", delete=False, encoding="utf-8") as f:
             for p, dest in made:
-                f.write(f"-tagsfromfile\n{p.nef}\n-all:all\n-XMP-xmp:CreatorTool={MARK}\n"
+                f.write(f"-charset\nfilename=utf8\n-tagsfromfile\n{p.nef}\n-all:all\n-XMP-xmp:CreatorTool={MARK}\n"
                         f"-overwrite_original\n{dest}\n-execute\n")
             argfile = f.name
         try:
-            _run(["-charset", "filename=utf8", "-q", "-q", "-@", argfile])
+            _run(["-q", "-q", "-@", argfile])
         finally:
             Path(argfile).unlink(missing_ok=True)
 

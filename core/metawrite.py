@@ -13,7 +13,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core.exif import NO_WINDOW, PREVIEW_TAGS, find_exiftool
+from core.exif import PREVIEW_TAGS, call_exiftool
 
 
 @dataclass
@@ -26,6 +26,7 @@ class WriteResult:
 
 
 def build_args(rating: int, tags: list[str], files: list[Path]) -> list[str]:
+    # -execute 로 여러 명령을 이으면 옵션이 초기화되므로 명령마다 한글 경로 설정을 다시 넣는다
     args = ["-charset", "filename=utf8", "-overwrite_original", "-P", "-m"]
     args.append(f"-XMP-xmp:Rating={rating}" if rating else "-XMP-xmp:Rating=")
     args.append("-XMP-dc:Subject=")                      # 먼저 비우고
@@ -41,10 +42,9 @@ def write_meta(rating: int, tags: list[str], nef: Path | None, jpeg: Path | None
     main = files[0]
     args = build_args(rating, tags, files)
     if nef is not None:                                   # 쓰고 나서 미리보기 위치 다시 읽기
-        args += ["-execute", "-j", *[f"-{t}#" for t in PREVIEW_TAGS], str(nef)]
+        args += ["-execute", "-charset", "filename=utf8", "-j", *[f"-{t}#" for t in PREVIEW_TAGS], str(nef)]
     try:
-        r = subprocess.run([find_exiftool(), "-@", "-"], input="\n".join(args), capture_output=True,
-                           text=True, encoding="utf-8", timeout=60, **NO_WINDOW)
+        r = call_exiftool(args, timeout=60)
     except (OSError, subprocess.SubprocessError, RuntimeError) as e:
         return WriteResult(False, error=str(e))
     if "files updated" not in r.stdout and "image files updated" not in r.stdout:
@@ -77,10 +77,9 @@ def write_meta_batch(jobs: list[tuple[int, list[str], Path | None, Path | None]]
             args += build_args(rating, tags, files) + ["-execute"]
     nefs = [str(nef) for (_r, _t, nef, _j), ok in zip(jobs, valid) if ok and nef is not None]
     if nefs:                                               # 마지막에 미리보기 위치를 한 번에 다시 읽기
-        args += ["-j", *[f"-{t}#" for t in PREVIEW_TAGS], *nefs]
+        args += ["-charset", "filename=utf8", "-j", *[f"-{t}#" for t in PREVIEW_TAGS], *nefs]
     try:
-        r = subprocess.run([find_exiftool(), "-@", "-"], input="\n".join(args), capture_output=True,
-                           text=True, encoding="utf-8", timeout=600, **NO_WINDOW)
+        r = call_exiftool(args, timeout=600)
     except (OSError, subprocess.SubprocessError, RuntimeError) as e:
         return [WriteResult(False, error=str(e)) for _ in jobs]
     previews: dict[str, dict] = {}
