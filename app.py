@@ -12,12 +12,19 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from core.config import Config
 from core.library import Library
 from ui import theme
 from ui.shell import Shell
+
+
+def _asset(name: str) -> Path:
+    """assets 폴더 파일 (개발 중이든 빌드된 앱이든)."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base / "assets" / name
 
 
 def dark_palette(app: QApplication) -> None:
@@ -42,6 +49,7 @@ class App(QApplication):
     def __init__(self, argv):
         super().__init__(argv)
         self.setApplicationName("Proofsheet")
+        self.setWindowIcon(QIcon(str(_asset("icon.png"))))
         dark_palette(self)
         self.config = Config.load()
         from ui import i18n

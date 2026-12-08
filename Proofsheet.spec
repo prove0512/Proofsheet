@@ -6,17 +6,19 @@ import sys
 a = Analysis(
     ["app.py"],
     pathex=["."],
+    datas=[("assets/icon.png", "assets")],          # 창 아이콘
     excludes=["PIL", "pytest", "tkinter"],   # 앱 실행엔 필요 없는 것
 )
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Proofsheet",
-          console=False, argv_emulation=False)
+          console=False, argv_emulation=False, icon="assets/icon.ico")
 coll = COLLECT(exe, a.binaries, a.datas, name="Proofsheet")
 if sys.platform == "darwin":
   app = BUNDLE(
     coll,
     name="Proofsheet.app",
     bundle_identifier="local.proofsheet",
+    icon="assets/icon.icns",
     info_plist={
         "CFBundleShortVersionString": "0.1",
         "NSHighResolutionCapable": True,
