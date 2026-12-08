@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]          # Mac은 직접 빌드해서 올림 (README 참고). 다시 켜려면 macos-latest 추가
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
