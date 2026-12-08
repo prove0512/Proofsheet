@@ -17,9 +17,10 @@ from __future__ import annotations
 from ui import i18n
 from ui.i18n import tr
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QApplication, QDockWidget, QLabel, QLineEdit, QMainWindow,
+import numpy as np
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPointF, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QImage, QImageReader, QKeySequence
+from PySide6.QtWidgets import (QApplication, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from core.config import Config
@@ -35,64 +36,45 @@ from ui.scopes import GAIN_STEPS, SCOPES, qimage_to_rgb
 from ui.strip import PhotoStrip
 from ui.tags import GROUP, QuickTagBar, TagInputDialog
 from ui.viewer import ImageView
+from ui.focus import FocusWorker
+from ui.sounds import Sounds
+from core.focus import af_raw_box, oriented_point, verdict
 
 # 꾹 누르고 있어도 반복되면 안 되는 동작 (실수로 여러 장 셀렉 방지)
-NO_REPEAT = {"pass", "fail", "fail_rest", "clear", "undo", "toggle_zoom", "toggle_grid",
+NO_REPEAT = {"pass", "fail", "fail_rest", "clear", "undo", "toggle_zoom", "toggle_grid", "compare", "zoom_af",
+             "copy", "toggle_clip", "toggle_sound",
              "toggle_tagbar", "tag_input", "help", "toggle_guide", "toggle_advance",
              "toggle_info"} | set(SCOPES) | {f"rate_{n}" for n in range(6)} \
             | {f"quick_tag_{n}" for n in range(1, 10)}
 
-# 왼쪽 위에 고정해 두는 짧은 키 가이드 (I)
-GUIDE = """<table cellspacing=0 cellpadding=2>
-<tr><td align=right><b>A D</b></td><td style='padding-right:14px'>&nbsp;사진</td><td align=right><b>W S</b></td><td>&nbsp;그룹</td></tr>
-<tr><td align=right><b>F</b></td><td style='padding-right:14px'>&nbsp;<span style='color:#57c27f'>Pass</span></td><td align=right><b>R</b></td><td>&nbsp;<span style='color:#e2605c'>Fail</span></td></tr>
-<tr><td align=right><b>G</b></td><td style='padding-right:14px'>&nbsp;나머지 → Fail</td><td align=right><b>C</b></td><td>&nbsp;미정</td></tr>
-<tr><td align=right><b>1–5</b></td><td style='padding-right:14px'>&nbsp;별점</td><td align=right><b>Space</b></td><td>&nbsp;100%</td></tr>
-<tr><td align=right><b>Q E</b></td><td style='padding-right:14px'>&nbsp;축소·확대</td><td align=right><b>Tab</b></td><td>&nbsp;그리드</td></tr>
-<tr><td align=right><b>Enter</b></td><td style='padding-right:14px'>&nbsp;태그</td><td align=right><b>⇧1–9</b></td><td>&nbsp;빠른 태그</td></tr>
-<tr><td align=right><b>B</b></td><td style='padding-right:14px'>&nbsp;태그 바</td><td align=right><b>Z</b></td><td>&nbsp;되돌리기</td></tr>
-<tr><td align=right><b>I</b></td><td style='padding-right:14px'>&nbsp;가이드</td><td align=right><b>H</b></td><td>&nbsp;도움말</td></tr>
-<tr><td align=right><b>`</b></td><td style='padding-right:14px'>&nbsp;자동 넘김</td><td align=right><b>X V T</b></td><td>&nbsp;스코프</td></tr>
-<tr><td align=right><b>Y</b></td><td style='padding-right:14px'>&nbsp;정보</td><td></td><td></td></tr>
-</table>"""
 
 HELP = """<b>왼손</b><br>
-A / D  이전·다음 사진 &nbsp;·&nbsp; W / S  이전·다음 그룹<br>
+A / D  사진 (연사 그룹 안에서는 끝에서 처음으로 돎) &nbsp;·&nbsp; ⇧A / ⇧D  이전·다음 그룹<br>
 F  Pass &nbsp;·&nbsp; R  Fail &nbsp;·&nbsp; C  미정 &nbsp;·&nbsp; G  그룹의 나머지 미정 → 전부 Fail, 다음 그룹<br>
+W  A/B 비교 (왼쪽에 마지막 Pass 사진, 확대·이동 같이) &nbsp;·&nbsp; S  AF 지점 100% 확대<br>
 1–5  별점 (같은 숫자 다시 누르면 해제) &nbsp;·&nbsp; 0  별점 지우기<br>
 Space  화면 맞춤 ↔ 100% (마우스 위치) &nbsp;·&nbsp; Q / E  축소·확대<br>
 Tab  그룹 그리드 &nbsp;·&nbsp; B  빠른 태그 바 &nbsp;·&nbsp; Enter  태그 입력 &nbsp;·&nbsp; Shift+1–9  빠른 태그<br>
-` (숫자 1 왼쪽)  Pass/Fail 후 자동으로 다음 사진 켜기·끄기<br>
-X  히스토그램 &nbsp;·&nbsp; V  벡터스코프 &nbsp;·&nbsp; T  웨이브폼 &nbsp;(패널 제목을 끌어서 원하는 곳에 붙이거나 띄우기)<br>
-Y  메타데이터 패널 &nbsp;·&nbsp; Z  되돌리기 &nbsp;·&nbsp; I  키 가이드 고정 &nbsp;·&nbsp; H  이 도움말<br><br>
+` (숫자 1 왼쪽)  Pass/Fail 후 자동으로 다음 사진 (그룹 끝에서는 멈춤)<br>
+X  히스토그램 &nbsp;·&nbsp; ⇧X  클리핑 표시 &nbsp;·&nbsp; V  벡터스코프 &nbsp;·&nbsp; T  웨이브폼<br>
+Y  메타데이터 패널 &nbsp;·&nbsp; Z  되돌리기 &nbsp;·&nbsp; ⌘C  JPEG 복사 &nbsp;·&nbsp; I  키·설정 &nbsp;·&nbsp; H  이 도움말<br><br>
 <b>오른손</b><br>
-휠  이전·다음 사진 &nbsp;·&nbsp; 가로 휠 / ⌥+휠  확대·축소 &nbsp;·&nbsp; 드래그  이동 &nbsp;·&nbsp; 스트립 클릭  이동"""
+휠  전체 사진 넘기기 &nbsp;·&nbsp; 가로 휠 / ⌥+휠  확대·축소 &nbsp;·&nbsp; 드래그  이동 &nbsp;·&nbsp; 스트립 클릭  이동"""
 
 
-GUIDE_EN = """<table cellspacing=0 cellpadding=2>
-<tr><td align=right><b>A D</b></td><td style='padding-right:14px'>&nbsp;Photo</td><td align=right><b>W S</b></td><td>&nbsp;Burst</td></tr>
-<tr><td align=right><b>F</b></td><td style='padding-right:14px'>&nbsp;<span style='color:#57c27f'>Pass</span></td><td align=right><b>R</b></td><td>&nbsp;<span style='color:#e2605c'>Fail</span></td></tr>
-<tr><td align=right><b>G</b></td><td style='padding-right:14px'>&nbsp;Rest → Fail</td><td align=right><b>C</b></td><td>&nbsp;Undecided</td></tr>
-<tr><td align=right><b>1–5</b></td><td style='padding-right:14px'>&nbsp;Rating</td><td align=right><b>Space</b></td><td>&nbsp;100%</td></tr>
-<tr><td align=right><b>Q E</b></td><td style='padding-right:14px'>&nbsp;Zoom out·in</td><td align=right><b>Tab</b></td><td>&nbsp;Grid</td></tr>
-<tr><td align=right><b>Enter</b></td><td style='padding-right:14px'>&nbsp;Tag</td><td align=right><b>⇧1–9</b></td><td>&nbsp;Quick tag</td></tr>
-<tr><td align=right><b>B</b></td><td style='padding-right:14px'>&nbsp;Tag bar</td><td align=right><b>Z</b></td><td>&nbsp;Undo</td></tr>
-<tr><td align=right><b>I</b></td><td style='padding-right:14px'>&nbsp;Guide</td><td align=right><b>H</b></td><td>&nbsp;Help</td></tr>
-<tr><td align=right><b>`</b></td><td style='padding-right:14px'>&nbsp;Auto-advance</td><td align=right><b>X V T</b></td><td>&nbsp;Scopes</td></tr>
-<tr><td align=right><b>Y</b></td><td style='padding-right:14px'>&nbsp;Info</td><td></td><td></td></tr>
-</table>"""
 
 HELP_EN = """<b>Left hand</b><br>
-A / D  previous·next photo &nbsp;·&nbsp; W / S  previous·next burst<br>
+A / D  photo (cycles inside a burst) &nbsp;·&nbsp; ⇧A / ⇧D  previous·next burst<br>
 F  Pass &nbsp;·&nbsp; R  Fail &nbsp;·&nbsp; C  Undecided &nbsp;·&nbsp; G  undecided rest of burst → Fail, next burst<br>
+W  A/B compare (last Pass on the left, zoom and pan linked) &nbsp;·&nbsp; S  zoom 100% at AF point<br>
 1–5  rating (same number again clears) &nbsp;·&nbsp; 0  clear rating<br>
 Space  fit ↔ 100% (at mouse) &nbsp;·&nbsp; Q / E  zoom out·in<br>
 Tab  burst grid &nbsp;·&nbsp; B  quick tag bar &nbsp;·&nbsp; Enter  add tag &nbsp;·&nbsp; Shift+1–9  quick tags<br>
-` (left of 1)  auto-advance after Pass/Fail on·off<br>
-X  histogram &nbsp;·&nbsp; V  vectorscope &nbsp;·&nbsp; T  waveform &nbsp;(drag a panel title to dock or float it)<br>
-Y  metadata panel &nbsp;·&nbsp; Z  undo &nbsp;·&nbsp; I  pin key guide &nbsp;·&nbsp; H  this help<br><br>
+` (left of 1)  auto-advance after Pass/Fail (stops at the end of a burst)<br>
+X  histogram &nbsp;·&nbsp; ⇧X  clipping &nbsp;·&nbsp; V  vectorscope &nbsp;·&nbsp; T  waveform<br>
+Y  metadata panel &nbsp;·&nbsp; Z  undo &nbsp;·&nbsp; Ctrl/⌘C  copy JPEG &nbsp;·&nbsp; I  keys·settings &nbsp;·&nbsp; H  this help<br><br>
 <b>Right hand</b><br>
-Wheel  previous·next photo &nbsp;·&nbsp; horizontal wheel / Alt+wheel  zoom &nbsp;·&nbsp; drag  pan &nbsp;·&nbsp; click strip  jump"""
+Wheel  browse all photos &nbsp;·&nbsp; horizontal wheel / Alt+wheel  zoom &nbsp;·&nbsp; drag  pan &nbsp;·&nbsp; click strip  jump"""
 
 
 def LANG() -> str:
@@ -137,9 +119,35 @@ class MainWindow(QMainWindow):
         gl.setSpacing(0)
         gl.addWidget(self.grid_title)
         gl.addWidget(self.grid, 1)
+        self.ref_viewer = ImageView()                 # A/B 비교 왼쪽 (W)
+        self.ref_viewer.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.ref_viewer.hide()
+        self.ref_label = QLabel(self.ref_viewer)
+        self.ref_label.setStyleSheet(f"background: rgba(24,24,24,215); color: {theme.TEXT}; border-radius: 6px;"
+                                     "padding: 6px 11px; font-size: 15px;")
+        self.ref_label.move(12, 12)
+        self.view_page = QWidget()
+        vl = QHBoxLayout(self.view_page)
+        vl.setContentsMargins(0, 0, 0, 0)
+        vl.setSpacing(2)
+        vl.addWidget(self.ref_viewer, 1)
+        vl.addWidget(self.viewer, 1)
         self.stack = QStackedWidget()
-        self.stack.addWidget(self.viewer)
+        self.stack.addWidget(self.view_page)
         self.stack.addWidget(self.grid_page)
+        self.state_bar = QFrame()                     # 툴바 아래 얇은 줄: 지금 사진의 Pass/Fail 색
+        self.state_bar.setFixedHeight(3)
+        self.mark_flash = QFrame(self.viewer)         # 누르는 순간만 테두리가 번쩍
+        self.mark_flash.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.mark_flash.hide()
+        self._mark_flash_timer = QTimer(self, singleShot=True, interval=280, timeout=self.mark_flash.hide)
+        self.clip_label = QLabel(self.viewer)         # 클리핑 표시 중 안내
+        self.clip_label.setStyleSheet(f"background: rgba(24,24,24,215); color: {theme.TEXT}; border-radius: 6px; padding: 4px 9px;")
+        self.clip_label.hide()
+        self._compare = False
+        self.sharp: dict[int, tuple[float, float]] = {}   # 사진 번호 → (선명도, 흔들림 의심도)
+        self._sizes: dict[int, tuple[int, int]] | None = None
+        self.sounds = Sounds(self)
 
         self.overlay = QLabel(self.viewer)            # 사진 왼쪽 위: 상태·별점·태그
         self.overlay.setStyleSheet(f"background: rgba(24,24,24,215); color: {theme.TEXT}; border-radius: 6px; padding: 6px 11px; font-size: 15px;")
@@ -149,9 +157,10 @@ class MainWindow(QMainWindow):
         self.info_panel.setStyleSheet(f"background: rgba(24,24,24,215); color: {theme.TEXT}; border-radius: 6px; padding: 10px 14px; font-size: 12px;")
         self.info_panel.setTextFormat(Qt.RichText)
         self.info_panel.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.guide = QLabel(GUIDE if LANG() == "ko" else GUIDE_EN, self.viewer)       # 왼쪽 위 고정 키 가이드
+        self.guide = QLabel(self.viewer)              # 왼쪽 위: 키 가이드 + 켜짐/꺼짐 상태 (누르면 바뀜)
+        self.guide.setTextFormat(Qt.RichText)
+        self.guide.linkActivated.connect(self._guide_clicked)
         self.guide.setStyleSheet(f"background: rgba(24,24,24,215); color: {theme.TEXT}; border-radius: 6px; padding: 8px 12px; font-size: 12px;")
-        self.guide.setAttribute(Qt.WA_TransparentForMouseEvents)   # 드래그 방해 안 하게
         self.help = QLabel(HELP if LANG() == "ko" else HELP_EN, self.viewer)
         self.help.setStyleSheet(f"background: rgba(24,24,24,240); color: {theme.TEXT}; padding: 18px 22px;"
                                 "border-radius: 8px; font-size: 14px;")
@@ -179,6 +188,7 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addWidget(self.tagbar)
+        lay.addWidget(self.state_bar)
         lay.addWidget(self.stack, 1)
         lay.addWidget(self.strip)
         self.setCentralWidget(central)
@@ -212,12 +222,21 @@ class MainWindow(QMainWindow):
         else:
             docks = list(self.docks.values())
             self.resizeDocks(docks, [360] * len(docks), Qt.Horizontal)   # 처음엔 넉넉한 폭으로
-        for w in (central, self.stack, self.viewer, self.grid, self.strip, self.tagbar):
+        for w in (central, self.stack, self.view_page, self.viewer, self.ref_viewer, self.grid, self.strip, self.tagbar):
             w.setFocusPolicy(Qt.NoFocus)
 
         # --- 연결 ---
         self.viewer.step.connect(self._wheel_step)
         self.viewer.zoom_changed.connect(self._update_zoom_label)
+        self.viewer.zoom_changed.connect(self._sync_ref)
+        self.viewer.horizontalScrollBar().valueChanged.connect(self._sync_ref)
+        self.viewer.verticalScrollBar().valueChanged.connect(self._sync_ref)
+        self.docks["scope_histogram"].widget().clicked.connect(lambda: self.do("toggle_clip"))
+        for d in self.docks.values():
+            d.visibilityChanged.connect(lambda _v: self._update_guide())
+        self.focus = FocusWorker(self)
+        self.focus.done.connect(self._sharp_done)
+        self.focus.start()
         self.strip.clicked_photo.connect(self._jump_to)
         self.grid.clicked_photo.connect(self._jump_to)
         self.tagbar.toggled.connect(self._toggle_tag)
@@ -233,7 +252,7 @@ class MainWindow(QMainWindow):
         self._sync_timer = QTimer(self, interval=3000, timeout=self.session.lib.sync)
         self._sync_timer.start()
 
-        self.guide.setVisible(self.config.show_guide)
+        self._update_guide()
         self.info_panel.setVisible(self.config.show_info)
         self.tagbar.set_tags(self.config.quick_tags)
         self.tagbar.setVisible(self.config.show_tagbar)
@@ -269,22 +288,28 @@ class MainWindow(QMainWindow):
     def do(self, action: str) -> None:
         s = self.session
         v = self.viewer
-        if action == "next_photo":
-            s.move(1)
-        elif action == "prev_photo":
-            s.move(-1)
+        if action in ("next_photo", "prev_photo"):
+            r = s.step(1 if action == "next_photo" else -1)
+            if r == "wrapped":
+                self._flash(tr("↺ 그룹 처음으로") if action == "next_photo" else tr("↻ 그룹 끝으로"))
         elif action == "next_group":
             s.move_group(1)
         elif action == "prev_group":
             s.move_group(-1)
-        elif action == "pass":
-            s.toggle_mark(PICK)
-        elif action == "fail":
-            s.toggle_mark(REJECT)
+        elif action in ("pass", "fail"):
+            p = s.current
+            want = PICK if action == "pass" else REJECT
+            s.toggle_mark(want)
+            if p is not None and p.state == want:
+                self._mark_feedback(want)
+            if s.stopped_at_end:
+                self._flash(tr("그룹 끝 — G로 마무리"))
         elif action == "clear":
             s.mark(UNDECIDED)
         elif action == "fail_rest":
             n = s.fail_rest()
+            if self.config.sound:
+                self.sounds.play("group")
             self._flash(tr("나머지 {n}장 Fail → 다음 그룹", n=n) if n else tr("다음 그룹"))
         elif action.startswith("rate_"):
             s.rate(int(action[-1]))
@@ -294,7 +319,7 @@ class MainWindow(QMainWindow):
                 self._toggle_tag(self.config.quick_tags[n - 1])
                 return
         elif action == "toggle_zoom":
-            if self.stack.currentWidget() is v:
+            if self.stack.currentWidget() is self.view_page:
                 v.toggle_one_to_one(v.cursor_anchor())
                 self._request_full_if_zoomed()
         elif action == "zoom_in":
@@ -302,14 +327,39 @@ class MainWindow(QMainWindow):
             self._request_full_if_zoomed()
         elif action == "zoom_out":
             v.zoom_by(0.8, v.cursor_anchor())
+        elif action == "compare":
+            self._set_compare(not self._compare)
+        elif action == "zoom_af":
+            if self.stack.currentWidget() is self.view_page:
+                self._zoom_to_af()
+            return
+        elif action == "copy":
+            self._copy_current()
+            return
+        elif action == "toggle_clip":
+            self.config.show_clipping = not self.config.show_clipping
+            self.config.save()
+            self._update_clip()
+            self._update_guide()
+            return
+        elif action == "toggle_sound":
+            self.config.sound = not self.config.sound
+            self.config.save()
+            if self.config.sound:
+                self.sounds.play("pass")
+            self._update_guide()
+            return
         elif action == "toggle_grid":
-            self.stack.setCurrentWidget(self.viewer if self.stack.currentWidget() is self.grid_page
+            if self.stack.currentWidget() is self.view_page:
+                self._set_compare(False)
+            self.stack.setCurrentWidget(self.view_page if self.stack.currentWidget() is self.grid_page
                                         else self.grid_page)
             self._shown_group = -1
         elif action == "toggle_tagbar":
             self.config.show_tagbar = not self.config.show_tagbar
             self.tagbar.setVisible(self.config.show_tagbar)
             self.config.save()
+            self._update_guide()
         elif action == "tag_input":
             self._ask_tag()
             return
@@ -320,8 +370,8 @@ class MainWindow(QMainWindow):
                 self._flash(tr("되돌릴 게 없어요"))
         elif action == "toggle_guide":
             self.config.show_guide = not self.config.show_guide
-            self.guide.setVisible(self.config.show_guide)
             self.config.save()
+            self._update_guide()
             self._place_overlays()
             return
         elif action == "toggle_info":
@@ -329,6 +379,7 @@ class MainWindow(QMainWindow):
             self.info_panel.setVisible(self.config.show_info)
             self.config.save()
             self._update_info()
+            self._update_guide()
             return
         elif action == "toggle_advance":
             self.config.advance_after_mark = not self.config.advance_after_mark
@@ -336,6 +387,7 @@ class MainWindow(QMainWindow):
             self.config.save()
             self._flash(tr("Pass/Fail 후 다음 사진으로 넘어감") if s.auto_advance else tr("Pass/Fail 후 이 사진에 머묾"))
             self._update_advance_btn()
+            self._update_guide()
             return
         elif action in self.docks:
             dock = self.docks[action]
@@ -361,6 +413,8 @@ class MainWindow(QMainWindow):
         return full or p.jpeg or small
 
     def _proxy_ready(self, i: int, kind: str) -> None:
+        if kind == FULL and i not in self.sharp and i in self.session.group_range():
+            self._queue_sharpness()
         self.strip.viewport().update()
         self.grid.viewport().update()
         if i == self.session.pos:
@@ -375,6 +429,8 @@ class MainWindow(QMainWindow):
             self.viewer.set_image(None, message=tr("사진이 없어요"))
             return
         group_changed = s.group_index != self._shown_group
+        if group_changed and self._compare:
+            self._set_compare(False, refresh=False)
         self.worker.set_focus(s.pos)
 
         # 큰 사진
@@ -395,6 +451,7 @@ class MainWindow(QMainWindow):
             b = s.burst
             self.grid.set_photos(b.photos, [s.group_index] * len(b))
             self._shown_group = s.group_index
+            self._queue_sharpness()
         self.strip.set_current(p, s.group_index)
         self.grid.set_current(p, s.group_index)
         when = s.burst.start.strftime("%H:%M:%S") if s.burst.start else ""
@@ -402,6 +459,9 @@ class MainWindow(QMainWindow):
         self.grid_title.setText(f"<b>{label}</b><span style='color:{theme.FAINT}'> &nbsp; {when}</span>")
 
         self.tagbar.set_current(p.tags)
+        self._update_state_bar()
+        if self._compare:
+            self._show_ref()
         self._update_overlay()
         self._update_status()
         self._prefetch()
@@ -419,6 +479,8 @@ class MainWindow(QMainWindow):
             self.cache.request("display", path, priority=10)
         self.viewer.set_image(img, keep_view=keep_view)
         self._shown_path = str(path)
+        self._update_clip()
+        self._sync_ref()
         self._scope_img = img
         self._update_scopes()
         self._request_full_if_zoomed()
@@ -466,6 +528,9 @@ class MainWindow(QMainWindow):
         self.advance_btn.setText(tr("자동 넘김 켬 →   (`)") if on else tr("자동 넘김 끔   (`)"))
 
     def _image_loaded(self, kind: str, path: str) -> None:
+        ref = self.session.reference() if self._compare else None
+        if ref is not None and str(self.source(ref, "display")) == path:
+            self._show_ref()
         p = self.session.current
         if p is None or str(self.source(p, "display")) != path:
             return
@@ -499,12 +564,14 @@ class MainWindow(QMainWindow):
                      f"<span style='color:{theme.DIM}'> &nbsp;{s.index_in_group + 1}/{len(s.burst)}</span> &nbsp; ")
         else:
             burst = f"<span style='color:{theme.DIM}'>{tr('단독')}</span> &nbsp; "
-        state = {PICK: f"<span style='color:{theme.PASS}'>✓ Pass</span>",
-                 REJECT: f"<span style='color:{theme.FAIL}'>✗ Fail</span>"}.get(
+        state = {PICK: f"<span style='color:{theme.PASS};font-size:22px'><b>✓</b></span>"
+                       f"<span style='color:{theme.PASS}'> Pass</span>",
+                 REJECT: f"<span style='color:{theme.FAIL};font-size:22px'><b>✗</b></span>"
+                         f"<span style='color:{theme.FAIL}'> Fail</span>"}.get(
                      p.state, f"<span style='color:{theme.DIM}'>{tr('미정')}</span>")
         stars = f" &nbsp;<span style='color:{theme.ACCENT}'>{'★' * p.rating}</span>" if p.rating else ""
         tags = f" &nbsp;<span style='color:{theme.DIM}'>#{' #'.join(sorted(p.tags))}</span>" if p.tags else ""
-        self.overlay.setText(burst + state + stars + tags)
+        self.overlay.setText(burst + state + stars + self._sharp_text() + tags)
         self.overlay.adjustSize()
         self._update_info()
         self._update_zoom_label()
@@ -561,6 +628,10 @@ class MainWindow(QMainWindow):
                            (self.viewer.height() - self.help.height()) // 2)
         if self.flash.isVisible():
             self.flash.move((self.viewer.width() - self.flash.width()) // 2, self.viewer.height() - 70)
+        if self.clip_label.isVisible():
+            self.clip_label.move(self.viewer.width() - self.clip_label.width() - 12, self.viewer.height() - 44)
+        if self.mark_flash.isVisible():
+            self.mark_flash.setGeometry(self.viewer.rect())
 
     def _update_status(self) -> None:
         s = self.session
@@ -574,8 +645,26 @@ class MainWindow(QMainWindow):
         n = len(s.photos)
         cached = self.worker.full_done if hasattr(self, "worker") else 0
         cache_txt = "" if cached >= n else tr("   │   캐시 {c}/{n}", c=cached, n=n)
-        self.progress.setText(f"✓ {c[PICK]}   ✗ {c[REJECT]}   · {c[UNDECIDED]}   │   "
+        surv = ""
+        if c[PICK] + c[REJECT]:
+            surv = tr("생존 {p:.0f}%", p=c[PICK] / (c[PICK] + c[REJECT]) * 100) + self._freed_text() + "   │   "
+        self.progress.setText(f"✓ {c[PICK]}   ✗ {c[REJECT]}   · {c[UNDECIDED]}   │   " + surv
                               + tr("끝난 그룹 {d}/{n}", d=s.groups_done(), n=len(s.bursts)) + f"{cache_txt}  ")
+
+    def _freed_text(self) -> str:
+        """지금 상태로 마무리하면 확보될 용량 (Fail 전부 + 미정의 RAW). 파일 크기는 처음 한 번만 잰다."""
+        if self._sizes is None:
+            def size(path):
+                try:
+                    return path.stat().st_size if path else 0
+                except OSError:
+                    return 0
+            self._sizes = {id(p): (size(p.nef), size(p.jpeg)) for p in self.session.photos}
+        freed = 0
+        for p in self.session.photos:
+            nef, jpg = self._sizes.get(id(p), (0, 0))
+            freed += nef + jpg if p.state == REJECT else nef if p.state == UNDECIDED else 0
+        return tr(" · 마무리하면 {gb:.1f}GB 확보", gb=freed / 1e9)
 
     def _flash(self, text: str) -> None:
         self.flash.setText(text)
@@ -588,10 +677,240 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         self._place_overlays()
 
+    # ---------- A/B 비교 (W) ----------
+
+    def _set_compare(self, on: bool, refresh: bool = True) -> None:
+        if on and self.session.reference() is None:
+            self._flash(tr("비교는 연사 그룹 안에서만 돼요"))
+            on = False
+        self._compare = on
+        self.ref_viewer.setVisible(on)
+        if on:
+            self.ref_viewer.fit_mode = self.viewer.fit_mode
+            self._show_ref()
+        self._update_guide()
+        if refresh:
+            QTimer.singleShot(0, self._sync_ref)          # 화면이 반으로 나뉜 뒤 맞추기
+
+    def _show_ref(self) -> None:
+        ref = self.session.reference()
+        if ref is None:
+            self._set_compare(False, refresh=False)
+            return
+        path = self.source(ref, "display")
+        img = None
+        if not self.viewer.fit_mode:
+            img = self.cache.get("full", self.source(ref, "full"))
+            if img is None:
+                self.cache.request("full", self.source(ref, "full"), priority=15)
+        img = img or self.cache.get("display", path)
+        if img is None:
+            img = self.cache.get("grid", self.source(ref, "grid"))
+            self.cache.request("display", path, priority=9)
+        self.ref_viewer.set_image(img)
+        state = {PICK: f"<span style='color:{theme.PASS}'>✓</span>",
+                 REJECT: f"<span style='color:{theme.FAIL}'>✗</span>"}.get(ref.state, "")
+        self.ref_label.setText(f"<span style='color:{theme.DIM}'>{tr('기준')}</span> &nbsp;{ref.stem} {state}")
+        self.ref_label.adjustSize()
+        self._sync_ref()
+
+    def _sync_ref(self, *_) -> None:
+        """왼쪽(기준) 사진을 오른쪽과 같은 배율·같은 자리로."""
+        if not self._compare:
+            return
+        v, r = self.viewer, self.ref_viewer
+        if v.fit_mode:
+            r.fit()
+            return
+        r.fit_mode = False
+        r.setTransform(v.transform())
+        r.centerOn(v.mapToScene(v.viewport().rect().center()))
+
+    # ---------- AF 지점 확대 (S) ----------
+
+    def _zoom_to_af(self) -> None:
+        v = self.viewer
+        if not v.fit_mode:
+            v.fit()
+            return
+        p = self.session.current
+        rect = v.scene().sceneRect()
+        if p is None or rect.isEmpty():
+            return
+        o = int(p.meta.get("Orientation") or 1)
+        w, h = (rect.height(), rect.width()) if o in (5, 6, 7, 8) else (rect.width(), rect.height())
+        box = af_raw_box(p.meta, w, h)
+        if box is None:
+            x, y = rect.width() / 2, rect.height() / 2
+            self._flash(tr("AF 위치 정보가 없어 가운데를 확대해요"))
+        else:
+            x, y = oriented_point(box[0] + box[2] / 2, box[1] + box[3] / 2, w, h, o)
+        v.set_zoom(v.one_to_one())
+        v.centerOn(QPointF(rect.left() + x, rect.top() + y))
+        self._request_full_if_zoomed()
+        self._sync_ref()
+        if self._compare:
+            self._show_ref()
+
+    # ---------- 복사 (⌘C) ----------
+
+    def _copy_current(self) -> None:
+        p = self.session.current
+        path = self.source(p, "full") if p is not None else None
+        if path is None:
+            return
+        reader = QImageReader(str(path))
+        reader.setAutoTransform(True)
+        img = reader.read()
+        if img.isNull():
+            self._flash(tr("복사하지 못했어요"))
+            return
+        QApplication.clipboard().setImage(img)
+        self._flash(tr("클립보드에 복사 ({w}×{h})", w=img.width(), h=img.height()))
+
+    # ---------- 클리핑 표시 ----------
+
+    def _update_clip(self) -> None:
+        img = self._scope_img if self.config.show_clipping else None
+        if img is None or img.isNull():
+            self.viewer.set_overlay(None)
+            self.clip_label.hide()
+            return
+        rgb = qimage_to_rgb(img)
+        hi = (rgb >= 254).any(axis=2)                     # 한 채널이라도 날아감 → 빨강
+        lo = (rgb <= 2).all(axis=2)                       # 세 채널 다 0 근처 → 파랑
+        over = np.zeros(rgb.shape[:2] + (4,), np.uint8)
+        over[hi] = (255, 40, 40, 200)
+        over[lo] = (40, 110, 255, 200)
+        h, w = hi.shape
+        qimg = QImage(over.data, w, h, w * 4, QImage.Format_RGBA8888).copy()
+        self.viewer.set_overlay(qimg)
+        self.clip_label.setText(tr("클리핑 표시 (JPEG 기준) · 빨강 {a:.1f}% · 파랑 {b:.1f}%",
+                                   a=hi.mean() * 100, b=lo.mean() * 100))
+        self.clip_label.adjustSize()
+        self.clip_label.show()
+        self._place_overlays()
+
+    # ---------- Pass/Fail 표시 ----------
+
+    def _mark_feedback(self, state: str) -> None:
+        color = theme.PASS if state == PICK else theme.FAIL
+        self.mark_flash.setStyleSheet(f"border: 5px solid {color}; background: transparent;")
+        self.mark_flash.setGeometry(self.viewer.rect())
+        self.mark_flash.raise_()
+        self.mark_flash.show()
+        self._mark_flash_timer.start()
+        if self.config.sound:
+            self.sounds.play("pass" if state == PICK else "fail")
+
+    def _update_state_bar(self) -> None:
+        p = self.session.current
+        color = {PICK: theme.PASS, REJECT: theme.FAIL}.get(p.state if p else None, theme.BASE)
+        self.state_bar.setStyleSheet(f"background: {color};")
+
+    # ---------- 선명도 ----------
+
+    def _queue_sharpness(self) -> None:
+        s = self.session
+        if s.burst is None or len(s.burst) < 2:
+            return
+        for i in s.group_range():
+            p = s.photos[i]
+            if i in self.sharp or getattr(self, "_sharp_queued", set()).__contains__(i):
+                continue
+            if i in self.worker.done[FULL] or p.jpeg:       # 원본 크기 JPEG가 있어야 비교가 공정
+                self._sharp_queued = getattr(self, "_sharp_queued", set()) | {i}
+                self.focus.add(i, str(self.source(p, "full")), p.meta)
+
+    def _sharp_done(self, i: int, score: float, aniso: float) -> None:
+        self.sharp[i] = (score, aniso)
+        if i in self.session.group_range():
+            self._update_overlay()
+
+    def _sharp_text(self) -> str:
+        s = self.session
+        rng = s.group_range()
+        done = [self.sharp[i][0] for i in rng if i in self.sharp]
+        if len(rng) < 2 or len(done) < 2 or s.pos not in self.sharp:
+            return ""
+        score, aniso = self.sharp[s.pos]
+        rel, kind = verdict(score, max(done), aniso)
+        label, color = {"best": (tr("◆ 가장 선명"), theme.ACCENT), "good": (tr("선명"), theme.PASS),
+                        "soft": (tr("흐림"), theme.DIM), "shake": (tr("흔들림?"), theme.FAIL)}[kind]
+        pct = "" if kind == "best" else f" {rel * 100:.0f}%"
+        return f" &nbsp;<span style='color:{color};font-size:13px'>{label}{pct}</span>"
+
+    # ---------- 키 가이드 + 상태 (I) ----------
+
+    def _guide_rows(self) -> list[tuple[str, str, str | None, bool | None]]:
+        """(키, 설명, 누르면 할 동작, 켜짐 여부: None이면 상태 없음)"""
+        c = self.config
+        dock = lambda a: self.docks[a].isVisible()
+        return [
+            ("A D", tr("사진 (그룹 안에서 돎)"), None, None),
+            ("⇧A ⇧D", tr("그룹"), None, None),
+            ("F / R", tr("Pass / Fail"), None, None),
+            ("G", tr("나머지 → Fail, 다음 그룹"), None, None),
+            ("1–5", tr("별점"), None, None),
+            ("Space", tr("100% (마우스 위치)"), None, None),
+            ("S", tr("AF 지점 100%"), None, None),
+            ("Q E", tr("축소·확대"), None, None),
+            ("Tab", tr("그리드"), None, None),
+            ("Enter", tr("태그"), None, None),
+            ("Z", tr("되돌리기"), None, None),
+            (tr("{cmd}C"), tr("JPEG 복사"), None, None),
+            ("W", tr("A/B 비교"), "compare", self._compare),
+            ("`", tr("자동 넘김"), "toggle_advance", c.advance_after_mark),
+            ("X", tr("히스토그램"), "scope_histogram", dock("scope_histogram")),
+            ("⇧X", tr("클리핑 표시"), "toggle_clip", c.show_clipping),
+            ("V", tr("벡터스코프"), "scope_vectorscope", dock("scope_vectorscope")),
+            ("T", tr("웨이브폼"), "scope_waveform", dock("scope_waveform")),
+            ("Y", tr("정보 패널"), "toggle_info", c.show_info),
+            ("B", tr("태그 바"), "toggle_tagbar", c.show_tagbar),
+            ("♪", tr("효과음"), "toggle_sound", c.sound),
+            ("H", tr("도움말"), "help", None),
+        ]
+
+    def _update_guide(self) -> None:
+        if not hasattr(self, "guide"):
+            return
+        if not self.config.show_guide:
+            self.guide.setText(f"<a href='toggle_guide' style='color:{theme.DIM};text-decoration:none'>"
+                               + tr("I  키·설정 ▸") + "</a>")
+        else:
+            def cell(row):
+                if row is None:
+                    return "<td></td><td></td>"
+                key, text, action, on = row
+                lamp = "" if on is None else (f"<span style='color:{theme.ACCENT}'>●</span> " if on
+                                              else f"<span style='color:{theme.FAINT}'>○</span> ")
+                label = text if action is None else (
+                    f"<a href='{action}' style='color:{theme.TEXT if on is not False else theme.DIM};"
+                    f"text-decoration:none'>{lamp}{text}</a>")
+                return f"<td align=right><b>{key}</b></td><td style='padding-right:14px'>&nbsp;{label}</td>"
+            rows = self._guide_rows()
+            keys = [r for r in rows if r[3] is None and r[2] is None]       # 왼쪽: 키
+            states = [r for r in rows if r not in keys]                      # 오른쪽: 켜고 끄는 것 (누르면 바뀜)
+            n = max(len(keys), len(states))
+            keys += [None] * (n - len(keys))
+            states += [None] * (n - len(states))
+            body = "".join(f"<tr>{cell(a)}{cell(b)}</tr>" for a, b in zip(keys, states))
+            hide = (f"<tr><td></td><td colspan=3><a href='toggle_guide' style='color:{theme.FAINT};"
+                    "text-decoration:none'>" + tr("I 접기 ◂") + "</a></td></tr>")
+            self.guide.setText("<table cellspacing=0 cellpadding=1>" + body + hide + "</table>")
+        self.guide.adjustSize()
+        self._place_overlays()
+
+    def _guide_clicked(self, action: str) -> None:
+        self.do(action)
+        self._update_guide()
+
     # ---------- 마우스 ----------
 
     def _wheel_step(self, delta: int) -> None:
-        self.do("next_photo" if delta > 0 else "prev_photo")
+        """휠은 그룹에 묶이지 않고 전체를 쭉 넘긴다 (필름스트립 훑어보기)."""
+        self.session.move(1 if delta > 0 else -1)
+        self.refresh()
 
     def _jump_to(self, photo) -> None:
         self.session.go_photo(photo)
@@ -641,6 +960,7 @@ class MainWindow(QMainWindow):
         QApplication.instance().removeEventFilter(self)
         self._sync_timer.stop()
         self.worker.stop()
+        self.focus.stop()
         self.cache.wait()
         self.config.window_state = bytes(self.saveState().toBase64()).decode()
         self.config.save()

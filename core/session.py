@@ -32,6 +32,8 @@ class Session:
         self.pos = 0
         self._group_of: list[int] = []      # 사진 번호 → 그룹 번호(self.bursts 의 index)
         self._undo: list[list[Change]] = []
+        self._last_pick: dict[int, Photo] = {}  # 그룹 번호 → 마지막으로 Pass 준 사진 (A/B 비교 기준)
+        self.stopped_at_end = False             # 자동 넘김이 그룹 끝이라 멈췄는지 (화면 알림용)
         self.reload()
 
     # ---------- 불러오기 ----------
@@ -91,6 +93,50 @@ class Session:
     def move(self, delta: int) -> bool:
         return self.go(self.pos + delta)
 
+    def step(self, delta: int) -> str:
+        """A/D: 연사 그룹 안에서는 끝에서 처음으로 돌고(그룹을 벗어나지 않음), 단독 사진은 이웃 사진으로.
+
+        돌려주는 값: 'moved' | 'wrapped'(그룹 끝에서 처음으로 돎) | 'none'
+        """
+        b = self.burst
+        if b is None:
+            return "none"
+        n = len(b.photos)
+        if n <= 1:
+            return "moved" if self.move(delta) else "none"
+        i = self.index_in_group + delta
+        wrapped = not 0 <= i < n
+        self.go(self.group_range().start + i % n)
+        return "wrapped" if wrapped else "moved"
+
+    def at_group_end(self) -> bool:
+        b = self.burst
+        return b is not None and len(b.photos) > 1 and self.index_in_group == len(b.photos) - 1
+
+    def next_undecided(self) -> bool:
+        """현재 다음부터 처음 나오는 미정 사진으로 (끝까지 없으면 처음부터 다시 찾음)."""
+        n = len(self.photos)
+        for k in range(1, n + 1):
+            i = (self.pos + k) % n
+            if self.photos[i].state == UNDECIDED:
+                return self.go(i)
+        return False
+
+    def reference(self) -> Photo | None:
+        """A/B 비교의 왼쪽 사진: 이 그룹에서 마지막으로 Pass 준 사진 → 다른 Pass 사진 → 그룹 첫 장."""
+        b = self.burst
+        if b is None or len(b.photos) < 2:
+            return None
+        last = self._last_pick.get(self.group_index)
+        if last is not None and last.state == PICK and last is not self.current:
+            return last
+        picks = [p for p in b.photos if p.state == PICK and p is not self.current]
+        if last is not None and last.state == PICK:
+            return last
+        if picks:
+            return picks[-1]
+        return next(p for p in b.photos if p is not self.current)
+
     def move_group(self, delta: int) -> bool:
         """이웃 그룹의 첫 사진으로."""
         if not self.photos:
@@ -108,8 +154,14 @@ class Session:
         if p.state != state:
             self._push([Change("state", p, p.state)])
             self.lib.set_state([p], state)
+        if state == PICK:
+            self._last_pick[self.group_index] = p
+        self.stopped_at_end = False
         if self.auto_advance and state != UNDECIDED:
-            self.move(1)
+            if self.at_group_end():
+                self.stopped_at_end = True      # 연사 그룹 끝에서는 넘어가지 않음 (G로 마무리)
+            else:
+                self.move(1)
 
     def toggle_mark(self, state: str) -> None:
         """이미 그 상태면 미정으로 (같은 키를 다시 누르면 취소)."""

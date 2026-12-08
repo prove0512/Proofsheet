@@ -31,6 +31,8 @@ class ImageView(QGraphicsView):
         self._item = QGraphicsPixmapItem()
         self._item.setTransformationMode(Qt.SmoothTransformation)
         self._scene.addItem(self._item)
+        self._overlay = QGraphicsPixmapItem(self._item)      # 클리핑 표시 (사진과 같이 움직임)
+        self._overlay.setTransformationMode(Qt.FastTransformation)
 
         self.setBackgroundBrush(QColor(38, 38, 38))     # 중간 회색: 사진 밝기 판단 방해 안 되게
         self.setFrameShape(QFrame.NoFrame)
@@ -68,6 +70,15 @@ class ImageView(QGraphicsView):
             self.fit()
         else:
             self.centerOn(center)
+
+    def set_overlay(self, img: QImage | None) -> None:
+        """사진 위에 덮을 반투명 그림 (크기가 달라도 사진 크기에 맞춰 늘림)."""
+        pix = self._item.pixmap()
+        if img is None or img.isNull() or pix.isNull():
+            self._overlay.setPixmap(QPixmap())
+            return
+        self._overlay.setPixmap(QPixmap.fromImage(img))
+        self._overlay.setScale(pix.width() / img.width())
 
     def has_image(self) -> bool:
         return not self._item.pixmap().isNull()

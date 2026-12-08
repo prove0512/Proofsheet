@@ -169,4 +169,28 @@ EN: dict[str, str] = {
     "언어": "Language", "자동 (시스템)": "Auto (system)",
     "언어는 다시 열면 바뀌어요.": "Language changes after restarting Proofsheet.",
     "{n}개 그룹": "{n} groups",
+    # ---- 셀렉 화면 (추가) ----
+    "↺ 그룹 처음으로": "↺ Back to first in burst", "↻ 그룹 끝으로": "↻ To last in burst",
+    "그룹 끝 — G로 마무리": "End of burst — press G to finish",
+    "비교는 연사 그룹 안에서만 돼요": "Compare works inside a burst",
+    "기준": "Reference", "AF 위치 정보가 없어 가운데를 확대해요": "No AF position recorded — zooming to the center",
+    "복사하지 못했어요": "Couldn't copy",
+    "클립보드에 복사 ({w}×{h})": "Copied to clipboard ({w}×{h})",
+    "클리핑 표시 (JPEG 기준) · 빨강 {a:.1f}% · 파랑 {b:.1f}%": "Clipping (JPEG) · red {a:.1f}% · blue {b:.1f}%",
+    "◆ 가장 선명": "◆ Sharpest", "선명": "Sharp", "흐림": "Soft", "흔들림?": "Shake?",
+    "사진 (그룹 안에서 돎)": "Photo (cycles in burst)", "그룹": "Burst", "Pass / Fail": "Pass / Fail",
+    "나머지 → Fail, 다음 그룹": "Rest → Fail, next burst", "별점": "Rating",
+    "100% (마우스 위치)": "100% (at mouse)", "AF 지점 100%": "100% at AF point", "축소·확대": "Zoom out·in",
+    "그리드": "Grid", "태그": "Tag", "되돌리기": "Undo", "{cmd}C": "{cmd}C", "JPEG 복사": "Copy JPEG",
+    "A/B 비교": "A/B compare", "자동 넘김": "Auto-advance", "히스토그램": "Histogram",
+    "클리핑 표시": "Clipping", "벡터스코프": "Vectorscope", "웨이브폼": "Waveform", "정보 패널": "Info panel",
+    "태그 바": "Tag bar", "효과음": "Sounds", "도움말": "Help",
+    "I  키·설정 ▸": "I  Keys·settings ▸", "I 접기 ◂": "I hide ◂",
+    "생존 {p:.0f}%": "Kept {p:.0f}%", " · 마무리하면 {gb:.1f}GB 확보": " · finishing frees {gb:.1f} GB",
+    "누르면 사진 위에 날아간 곳(빨강)·뭉개진 곳(파랑) 표시  ⇧X":
+        "Click to show blown highlights (red) and crushed shadows (blue) on the photo  ⇧X",
+    # ---- 폴더 화면 (추가) ----
+    "생존률": "Kept", "마무리하면": "If finished",
+    "{a:.1f}GB 중 {b:.1f}GB 확보": "frees {b:.1f} of {a:.1f} GB",
+    "디스크 여유 {a:.0f} → {b:.0f}GB": "disk free {a:.0f} → {b:.0f} GB",
 }

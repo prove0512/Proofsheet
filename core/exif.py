@@ -36,10 +36,13 @@ PREVIEW_TAGS = [f"{name}{part}" for name in ("JpgFromRaw", "OtherImage", "Previe
 # 계산에 쓰는 태그는 숫자로 받는다 (태그 이름 뒤 '#' = 변환하지 않은 숫자 값)
 NUMERIC = set(EXPOSURE_TAGS + PREVIEW_TAGS) | {"ShutterCount", "Orientation", "DaylightSavings",
                                                "SubSecTimeOriginal", "SubSecTimeDigitized", "SubSecTime"}
+# 초점 위치 (Nikon AFInfo2) → 선명도 측정 위치, S 키 확대 위치
+from core.focus import AF_TAGS  # noqa: E402
+NUMERIC |= set(AF_TAGS)
 TAGS = [f"-{t}#" if t in NUMERIC else f"-{t}"
-        for t in TIME_TAGS + EXPOSURE_TAGS + OTHER_TAGS + INFO_TAGS + PREVIEW_TAGS]
+        for t in TIME_TAGS + EXPOSURE_TAGS + OTHER_TAGS + INFO_TAGS + PREVIEW_TAGS + AF_TAGS]
 # 읽는 태그 목록이 바뀌면 올린다 → 예전에 스캔한 폴더도 한 번 다시 읽음
-EXIF_VERSION = 3
+EXIF_VERSION = 4
 CHUNK = 100   # 한 번에 넘길 파일 수 (명령줄 길이 제한 + 진행률 표시 단위)
 
 

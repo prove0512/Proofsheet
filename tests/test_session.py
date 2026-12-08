@@ -121,3 +121,30 @@ def test_config_roundtrip(tmp_path, monkeypatch):
     c.remove_quick_tag("t3")
     c.save()
     assert Config.load().quick_tags == ["t0", "t1", "t2", "t4", "t5", "t6", "t7", "t8"]
+
+
+def test_step_cycles_inside_burst(ses):
+    ses.auto_advance = False
+    ses.move(3)                                    # 그룹 0의 마지막(4)
+    assert ses.step(1) == "wrapped" and ses.current.stem == "DSC_0001"
+    assert ses.step(-1) == "wrapped" and ses.current.stem == "DSC_0004"
+    ses.move_group(1)                              # 단독 사진(5)은 그냥 다음으로
+    assert ses.step(1) == "moved" and ses.current.stem == "DSC_0006"
+
+
+def test_auto_advance_stops_at_burst_end(ses):
+    ses.move(3)
+    ses.mark(PICK)
+    assert ses.current.stem == "DSC_0004" and ses.stopped_at_end
+
+
+def test_reference_and_next_undecided(ses):
+    ses.auto_advance = False
+    assert ses.reference().stem == "DSC_0002"     # Pass 없음 → 현재가 아닌 첫 장
+    ses.move(2)
+    ses.mark(PICK)                                 # 3 Pass
+    ses.move(-2)
+    assert ses.reference().stem == "DSC_0003"
+    ses.mark(REJECT)
+    ses.next_undecided()
+    assert ses.current.stem == "DSC_0002"

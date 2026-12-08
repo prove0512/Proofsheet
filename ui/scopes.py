@@ -140,9 +140,16 @@ class ScopeBase(QWidget):
 
 
 class HistogramScope(ScopeBase):
+    clicked = Signal()                 # 히스토그램을 누르면 사진에 클리핑 표시 켜고 끄기
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.data: scopes.Histogram | None = None
+        self.setToolTip(tr("누르면 사진 위에 날아간 곳(빨강)·뭉개진 곳(파랑) 표시  ⇧X"))
+        self.setCursor(Qt.PointingHandCursor)
+
+    def mousePressEvent(self, event) -> None:
+        self.clicked.emit()
 
     def set_rgb(self, rgb) -> None:
         self.rgb = rgb

@@ -26,6 +26,8 @@ def config_path() -> Path:
 class Config:
     quick_tags: list[str] = field(default_factory=list)   # Shift+1~9 에 대응
     language: str = "auto"          # 'auto' / 'ko' / 'en'
+    sound: bool = False             # Pass/Fail 효과음
+    show_clipping: bool = False     # 명부·암부 클리핑 표시 (⇧X, 히스토그램 클릭)
     advance_after_mark: bool = False  # Pass/Fail 후 자동으로 다음 사진 (` 키로 켜고 끔)
     show_tagbar: bool = True        # B 키로 토글
     show_guide: bool = True         # I 키로 토글 (왼쪽 위 키 가이드)

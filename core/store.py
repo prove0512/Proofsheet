@@ -136,6 +136,14 @@ class FolderSummary:
     gap_auto: bool = True          # 연사 간격을 자동으로 정하는지
     cached: int = 0                # 원본 크기 프록시가 있는 사진 수
     organized: bool = False        # JPEG/RAW 하위 폴더로 정리됐는지
+    bytes_total: int = 0           # 사진 파일 전체 크기
+    bytes_freed: int = 0           # 지금 상태로 마무리하면 지워질 크기 (Fail 전부 + 미정의 RAW)
+
+    @property
+    def survival(self) -> float | None:
+        """생존률: 고른 사진 중 Pass 비율 (아직 아무것도 안 골랐으면 None)."""
+        done = self.pick + self.reject
+        return self.pick / done if done else None
 
 
 def _newest_db(root: Path) -> Path | None:
@@ -159,7 +167,8 @@ def folder_summary(root: Path, proxy_root: Path | None = None) -> FolderSummary:
     try:
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
         try:
-            rows = con.execute("SELECT stem, taken_at, meta_json, state, rating, burst_no FROM photos").fetchall()
+            rows = con.execute("SELECT stem, taken_at, meta_json, state, rating, burst_no, nef_rel, jpeg_rel "
+                               "FROM photos").fetchall()
             s.tags = con.execute("SELECT COUNT(DISTINCT tag_id) FROM photo_tags").fetchone()[0]
             gap = con.execute("SELECT value FROM settings WHERE key = 'gap'").fetchone()
             mode = con.execute("SELECT value FROM settings WHERE key = 'gap_mode'").fetchone()
@@ -172,7 +181,16 @@ def folder_summary(root: Path, proxy_root: Path | None = None) -> FolderSummary:
     s.gap = float(gap[0]) if gap else None
     s.gap_auto = (mode[0] if mode else "auto") == "auto"
     s.groups = len({r[5] for r in rows})
-    for stem, taken, meta_json, state, rating, _ in rows:
+    def size(rel):
+        try:
+            return (root / rel).stat().st_size if rel else 0
+        except OSError:
+            return 0
+
+    for stem, taken, meta_json, state, rating, _, nef_rel, jpeg_rel in rows:
+        nef, jpg = size(nef_rel), size(jpeg_rel)
+        s.bytes_total += nef + jpg
+        s.bytes_freed += nef + jpg if state == "reject" else nef if state == "undecided" else 0
         s.pick += state == "pick"
         s.reject += state == "reject"
         s.undecided += state == "undecided"

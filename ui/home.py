@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from ui.i18n import tr
 
+import shutil
 from pathlib import Path
 
 from PySide6.QtCore import QDir, QFileInfo, QModelIndex, QSize, Qt, Signal
@@ -465,6 +466,18 @@ class HomeWindow(QMainWindow):
                                     f"<span style='color:{theme.DIM}'>{tr('미정')} {s.undecided}</span>"
                                     f"&nbsp;&nbsp; <b>{pct}%</b>"))
             rows.append(row(tr("연사"), tr("{n}개 그룹", n=s.groups)))
+            if s.survival is not None:
+                rows.append(row(tr("생존률"), f"<b>{s.survival * 100:.0f}%</b>"
+                                + f"<span style='color:{theme.DIM}'> &nbsp;({s.pick}/{s.pick + s.reject})</span>"))
+            try:
+                free = shutil.disk_usage(f).free
+            except OSError:
+                free = None
+            space = tr("{a:.1f}GB 중 {b:.1f}GB 확보", a=s.bytes_total / 1e9, b=s.bytes_freed / 1e9)
+            if free is not None:
+                space += f"<br><span style='color:{theme.DIM}'>" + tr("디스크 여유 {a:.0f} → {b:.0f}GB",
+                                                                     a=free / 1e9, b=(free + s.bytes_freed) / 1e9) + "</span>"
+            rows.append(row(tr("마무리하면"), space))
             extras = []
             if s.rated:
                 extras.append(tr("별점 {n}장", n=s.rated))

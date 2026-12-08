@@ -12,7 +12,7 @@ Left hand on the keyboard, right hand on the mouse. Korean / English UI.
 - Mac: the app is not signed → right-click → *Open* the first time. Needs `brew install exiftool`.
 
 ## Keys
-`A/D` photo · `W/S` burst · `F` Pass · `R` Fail · `G` rest → Fail · `1–5` rating · `Space` 100% · `Tab` grid · `H` help
+`A/D` photo (cycles in burst) · `⇧A/⇧D` burst · `F` Pass · `R` Fail · `G` rest → Fail · `W` A/B compare · `S` 100% at AF point · `1–5` rating · `Tab` grid · `I` keys & settings · `H` help
 
 ## Develop
 ```

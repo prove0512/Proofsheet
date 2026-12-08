@@ -17,8 +17,12 @@ DEBUG = bool(os.environ.get("BURSTCULL_DEBUG_KEYS"))
 DEFAULT_BINDINGS: dict[str, list[str]] = {
     "prev_photo":   ["A", "Left"],
     "next_photo":   ["D", "Right"],
-    "prev_group":   ["W", "Up"],
-    "next_group":   ["S", "Down"],
+    "prev_group":   ["Shift+A", "Up"],
+    "next_group":   ["Shift+D", "Down"],
+    "compare":      ["W"],                # A/B 비교: 왼쪽에 마지막 Pass 사진
+    "zoom_af":      ["S"],                # AF 지점 100% 확대
+    "copy":         ["Ctrl+C"],           # 지금 사진(JPEG)을 클립보드로 (Mac ⌘C)
+    "toggle_clip":  ["Shift+X"],          # 명부·암부 클리핑 표시
     "pass":         ["F"],
     "fail":         ["R"],
     "fail_rest":    ["G"],
