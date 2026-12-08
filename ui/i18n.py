@@ -194,4 +194,8 @@ EN: dict[str, str] = {
     "{a:.1f}GB 중 {b:.1f}GB 확보": "frees {b:.1f} of {a:.1f} GB",
     "디스크 여유 {a:.0f} → {b:.0f}GB": "disk free {a:.0f} → {b:.0f} GB",
     "선명도": "Sharpness", "정보  Y": "Info  Y",
+    "사진 파일에 별점을 쓰지 못했어요 (읽기 전용?)": "Couldn't write ratings into the photo files (read-only?)",
+    "별점·태그를 사진 파일에도 써요 (라이트룸에서 보임)": "Ratings and tags are written into the photo files (visible in Lightroom)",
+    "별점·태그를 Proofsheet에만 저장해요": "Ratings and tags are kept in Proofsheet only",
+    "파일에 별점·태그": "Write to files",
 }

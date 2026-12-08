@@ -38,6 +38,7 @@ from ui.tags import GROUP, QuickTagBar, TagInputDialog
 from ui.viewer import ImageView
 from ui.focus import FocusWorker
 from ui.sounds import Sounds
+from ui.metawriter import MetaWriter
 from core.focus import af_raw_box, oriented_point
 
 # 꾹 누르고 있어도 반복되면 안 되는 동작 (실수로 여러 장 셀렉 방지)
@@ -257,6 +258,10 @@ class MainWindow(QMainWindow):
         self.docks["scope_histogram"].widget().clicked.connect(lambda: self.do("toggle_clip"))
         for d in self.docks.values():
             d.visibilityChanged.connect(lambda _v: self._update_guide())
+        self.meta_writer = MetaWriter(session.lib, self)
+        self.meta_writer.enabled = config.write_meta
+        self.meta_writer.failed.connect(lambda e: self._flash(tr("사진 파일에 별점을 쓰지 못했어요 (읽기 전용?)")))
+        session.lib.on_meta_change = self.meta_writer.changed
         self.focus = FocusWorker(self)
         self.focus.done.connect(self._sharp_done)
         self.focus.start()
@@ -363,6 +368,14 @@ class MainWindow(QMainWindow):
             self.config.show_clipping = not self.config.show_clipping
             self.config.save()
             self._update_clip()
+            self._update_guide()
+            return
+        elif action == "toggle_write_meta":
+            self.config.write_meta = not self.config.write_meta
+            self.meta_writer.enabled = self.config.write_meta
+            self.config.save()
+            self._flash(tr("별점·태그를 사진 파일에도 써요 (라이트룸에서 보임)") if self.config.write_meta
+                        else tr("별점·태그를 Proofsheet에만 저장해요"))
             self._update_guide()
             return
         elif action == "toggle_sound":
@@ -892,6 +905,7 @@ class MainWindow(QMainWindow):
             ("Y", tr("정보 패널"), "toggle_info", self.info_dock.isVisible()),
             ("B", tr("태그 바"), "toggle_tagbar", c.show_tagbar),
             ("♪", tr("효과음"), "toggle_sound", c.sound),
+            ("XMP", tr("파일에 별점·태그"), "toggle_write_meta", c.write_meta),
             ("H", tr("도움말"), "help", None),
         ]
 
@@ -985,6 +999,8 @@ class MainWindow(QMainWindow):
         self._sync_timer.stop()
         self.worker.stop()
         self.focus.stop()
+        self.meta_writer.close()
+        self.session.lib.on_meta_change = None
         self.cache.wait()
         self.config.window_state = bytes(self.saveState().toBase64()).decode()
         self.config.save()

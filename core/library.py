@@ -168,6 +168,7 @@ class Library:
         self.db.commit()
         for p in photos:
             p.rating = rating
+        self._meta_changed(photos)
 
     def all_tag_names(self) -> list[str]:
         return self.db.all_tag_names()
@@ -177,12 +178,39 @@ class Library:
         self.db.commit()
         for p in photos:
             p.tags.add(tag)
+        self._meta_changed(photos)
 
     def remove_tag(self, photos: list[Photo], tag: str) -> None:
         self.db.remove_tag([p.id for p in photos], tag)
         self.db.commit()
         for p in photos:
             p.tags.discard(tag)
+        self._meta_changed(photos)
+
+    # ---------- 파일 메타데이터(XMP) ----------
+
+    on_meta_change = None        # 별점·태그가 바뀌면 불림 (화면 쪽이 파일 쓰기를 예약)
+
+    def _meta_changed(self, photos: list[Photo]) -> None:
+        if self.on_meta_change is not None:
+            self.on_meta_change(photos)
+
+    def meta_written(self, p: Photo, size: int, mtime: float, preview: dict) -> None:
+        """파일에 별점·태그를 쓴 뒤 DB 반영."""
+        p.meta.update(preview)
+        self.db.update_file_info(p, size, mtime)
+        self.db.commit()
+
+    def write_meta_now(self, photos: list[Photo]) -> int:
+        """화면 없이(CLI·테스트) 바로 쓰기. 성공한 장수."""
+        from core.metawrite import write_meta
+        ok = 0
+        for p in photos:
+            r = write_meta(p.rating, sorted(p.tags), p.nef, p.jpeg)
+            if r.ok:
+                self.meta_written(p, r.size, r.mtime, r.preview)
+                ok += 1
+        return ok
 
     # ---------- 내부 ----------
 

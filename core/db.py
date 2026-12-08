@@ -160,6 +160,11 @@ class Database:
              p.taken_at.isoformat(timespec="microseconds") if p.taken_at else None,
              p.shutter_count, json.dumps(p.meta, ensure_ascii=False), _now()))
 
+    def update_file_info(self, p: Photo, size: int, mtime: float) -> None:
+        """우리가 파일에 메타데이터를 쓴 뒤: 바뀐 크기·시각과 미리보기 위치를 반영 (다시 스캔할 필요 없게)."""
+        self.conn.execute("UPDATE photos SET file_size = ?, file_mtime = ?, meta_json = ? WHERE id = ?",
+                          (size, mtime, json.dumps(p.meta, ensure_ascii=False), p.id))
+
     def update_paths(self, p: Photo) -> None:
         """파일을 옮긴 뒤 경로만 갱신."""
         self.conn.execute("UPDATE photos SET nef_rel = ?, jpeg_rel = ? WHERE id = ?",
