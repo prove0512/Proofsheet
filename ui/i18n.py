@@ -193,4 +193,5 @@ EN: dict[str, str] = {
     "생존률": "Kept", "마무리하면": "If finished",
     "{a:.1f}GB 중 {b:.1f}GB 확보": "frees {b:.1f} of {a:.1f} GB",
     "디스크 여유 {a:.0f} → {b:.0f}GB": "disk free {a:.0f} → {b:.0f} GB",
+    "선명도": "Sharpness", "정보  Y": "Info  Y",
 }

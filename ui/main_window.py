@@ -38,7 +38,7 @@ from ui.tags import GROUP, QuickTagBar, TagInputDialog
 from ui.viewer import ImageView
 from ui.focus import FocusWorker
 from ui.sounds import Sounds
-from core.focus import af_raw_box, oriented_point, verdict
+from core.focus import af_raw_box, oriented_point
 
 # 꾹 누르고 있어도 반복되면 안 되는 동작 (실수로 여러 장 셀렉 방지)
 NO_REPEAT = {"pass", "fail", "fail_rest", "clear", "undo", "toggle_zoom", "toggle_grid", "compare", "zoom_af",
@@ -75,6 +75,17 @@ X  histogram &nbsp;·&nbsp; ⇧X  clipping &nbsp;·&nbsp; V  vectorscope &nbsp;�
 Y  metadata panel &nbsp;·&nbsp; Z  undo &nbsp;·&nbsp; Ctrl/⌘C  copy JPEG &nbsp;·&nbsp; I  keys·settings &nbsp;·&nbsp; H  this help<br><br>
 <b>Right hand</b><br>
 Wheel  browse all photos &nbsp;·&nbsp; horizontal wheel / Alt+wheel  zoom &nbsp;·&nbsp; drag  pan &nbsp;·&nbsp; click strip  jump"""
+
+
+def _red_to_green(t: float) -> str:
+    """0 → 빨강, 0.5 → 앰버, 1 → 초록 (테마 색 사이를 부드럽게)."""
+    stops = [(0.0, (0xe2, 0x60, 0x5c)), (0.6, (0xe3, 0xa3, 0x40)), (1.0, (0x57, 0xc2, 0x7f))]
+    t = max(0.0, min(1.0, t))
+    for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
+        if t <= t1:
+            k = (t - t0) / (t1 - t0)
+            return "#" + "".join(f"{round(a + (b - a) * k):02x}" for a, b in zip(c0, c1))
+    return "#57c27f"
 
 
 def LANG() -> str:
@@ -153,10 +164,11 @@ class MainWindow(QMainWindow):
         self.overlay.setStyleSheet(f"background: rgba(24,24,24,215); color: {theme.TEXT}; border-radius: 6px; padding: 6px 11px; font-size: 15px;")
         self.zoom_label = QLabel(self.viewer)         # 오른쪽 위: 배율
         self.zoom_label.setStyleSheet(f"background: rgba(24,24,24,215); color: {theme.TEXT}; border-radius: 6px; padding: 4px 9px;")
-        self.info_panel = QLabel(self.viewer)         # 오른쪽 위: 메타데이터 (Y)
-        self.info_panel.setStyleSheet(f"background: rgba(24,24,24,215); color: {theme.TEXT}; border-radius: 6px; padding: 10px 14px; font-size: 12px;")
+        self.info_panel = QLabel()                    # 메타데이터 (Y) — 스코프처럼 붙이거나 띄우는 패널
+        self.info_panel.setStyleSheet(f"background: {theme.PANEL}; color: {theme.TEXT}; padding: 10px 14px; font-size: 12px;")
         self.info_panel.setTextFormat(Qt.RichText)
-        self.info_panel.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.info_panel.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.info_panel.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.guide = QLabel(self.viewer)              # 왼쪽 위: 키 가이드 + 켜짐/꺼짐 상태 (누르면 바뀜)
         self.guide.setTextFormat(Qt.RichText)
         self.guide.linkActivated.connect(self._guide_clicked)
@@ -217,6 +229,17 @@ class MainWindow(QMainWindow):
             dock.hide()
             dock.visibilityChanged.connect(lambda visible: visible and self._update_scopes(force=True))
             self.docks[action] = dock
+        info = QDockWidget(tr("정보  Y"), self)
+        info.setObjectName("info_panel")
+        info.setWidget(self.info_panel)
+        info.setAllowedAreas(Qt.AllDockWidgetAreas)
+        info.setFeatures(QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable
+                         | QDockWidget.DockWidgetClosable)
+        info.setFocusPolicy(Qt.NoFocus)
+        self.addDockWidget(Qt.RightDockWidgetArea, info)
+        info.setVisible(config.show_info)
+        info.visibilityChanged.connect(lambda visible: visible and self._update_info())
+        self.info_dock = info
         if config.window_state:
             self.restoreState(QByteArray.fromBase64(config.window_state.encode()))
         else:
@@ -253,7 +276,7 @@ class MainWindow(QMainWindow):
         self._sync_timer.start()
 
         self._update_guide()
-        self.info_panel.setVisible(self.config.show_info)
+        self.info_dock.visibilityChanged.connect(lambda _v: self._update_guide())
         self.tagbar.set_tags(self.config.quick_tags)
         self.tagbar.setVisible(self.config.show_tagbar)
         self._update_advance_btn()
@@ -375,8 +398,8 @@ class MainWindow(QMainWindow):
             self._place_overlays()
             return
         elif action == "toggle_info":
-            self.config.show_info = not self.config.show_info
-            self.info_panel.setVisible(self.config.show_info)
+            self.config.show_info = not self.info_dock.isVisible()
+            self.info_dock.setVisible(self.config.show_info)
             self.config.save()
             self._update_info()
             self._update_guide()
@@ -579,7 +602,7 @@ class MainWindow(QMainWindow):
 
     def _update_info(self) -> None:
         """오른쪽 위 메타데이터 패널 내용."""
-        if not self.info_panel.isVisible():
+        if not self.info_dock.isVisible():
             return
         p = self.session.current
         d = describe(p.meta)
@@ -619,9 +642,6 @@ class MainWindow(QMainWindow):
         self.guide.adjustSize()
         self.guide.move(12, 12 + self.overlay.height() + 8)
         self.zoom_label.move(self.viewer.width() - self.zoom_label.width() - 12, 12)
-        if self.info_panel.isVisible():
-            self.info_panel.move(self.viewer.width() - self.info_panel.width() - 12,
-                                 12 + self.zoom_label.height() + 8)
         if self.help.isVisible():
             self.help.adjustSize()
             self.help.move((self.viewer.width() - self.help.width()) // 2,
@@ -828,17 +848,21 @@ class MainWindow(QMainWindow):
             self._update_overlay()
 
     def _sharp_text(self) -> str:
+        """연사 안에서 가장 선명한 컷 대비 선명도: 빨강→초록 막대 + %."""
         s = self.session
         rng = s.group_range()
         done = [self.sharp[i][0] for i in rng if i in self.sharp]
         if len(rng) < 2 or len(done) < 2 or s.pos not in self.sharp:
             return ""
-        score, aniso = self.sharp[s.pos]
-        rel, kind = verdict(score, max(done), aniso)
-        label, color = {"best": (tr("◆ 가장 선명"), theme.ACCENT), "good": (tr("선명"), theme.PASS),
-                        "soft": (tr("흐림"), theme.DIM), "shake": (tr("흔들림?"), theme.FAIL)}[kind]
-        pct = "" if kind == "best" else f" {rel * 100:.0f}%"
-        return f" &nbsp;<span style='color:{color};font-size:13px'>{label}{pct}</span>"
+        rel = min(1.0, self.sharp[s.pos][0] / max(max(done), 1e-9))
+        color = _red_to_green(rel)
+        filled = round(rel * 10)
+        bar = (f"<span style='color:{color}'>{'▮' * filled}</span>"
+               f"<span style='color:{theme.FAINT}'>{'▯' * (10 - filled)}</span>")
+        best = " ◆" if rel >= 0.995 else ""
+        return (f" &nbsp;<span style='color:{theme.DIM};font-size:13px'>{tr('선명도')}</span> "
+                f"<span style='font-size:12px'>{bar}</span>"
+                f"<span style='color:{color};font-size:13px'> {rel * 100:.0f}%{best}</span>")
 
     # ---------- 키 가이드 + 상태 (I) ----------
 
@@ -865,7 +889,7 @@ class MainWindow(QMainWindow):
             ("⇧X", tr("클리핑 표시"), "toggle_clip", c.show_clipping),
             ("V", tr("벡터스코프"), "scope_vectorscope", dock("scope_vectorscope")),
             ("T", tr("웨이브폼"), "scope_waveform", dock("scope_waveform")),
-            ("Y", tr("정보 패널"), "toggle_info", c.show_info),
+            ("Y", tr("정보 패널"), "toggle_info", self.info_dock.isVisible()),
             ("B", tr("태그 바"), "toggle_tagbar", c.show_tagbar),
             ("♪", tr("효과음"), "toggle_sound", c.sound),
             ("H", tr("도움말"), "help", None),
