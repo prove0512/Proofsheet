@@ -59,3 +59,44 @@ def write_meta(rating: int, tags: list[str], nef: Path | None, jpeg: Path | None
             preview = {}
     st = main.stat()
     return WriteResult(True, st.st_size, st.st_mtime, preview)
+
+
+def write_meta_batch(jobs: list[tuple[int, list[str], Path | None, Path | None]]) -> list[WriteResult]:
+    """여러 장을 ExifTool 한 번 실행으로 (사진마다 다른 값). 예전에 셀렉한 폴더를 한꺼번에 쓸 때 빠름.
+
+    jobs: (별점, 태그, nef, jpeg). 결과는 같은 순서.
+    """
+    if len(jobs) <= 1:
+        return [write_meta(*j) for j in jobs]
+    args: list[str] = []
+    valid = []
+    for rating, tags, nef, jpeg in jobs:
+        files = [f for f in (nef, jpeg) if f is not None and f.exists()]
+        valid.append(bool(files))
+        if files:
+            args += build_args(rating, tags, files) + ["-execute"]
+    nefs = [str(nef) for (_r, _t, nef, _j), ok in zip(jobs, valid) if ok and nef is not None]
+    if nefs:                                               # 마지막에 미리보기 위치를 한 번에 다시 읽기
+        args += ["-j", *[f"-{t}#" for t in PREVIEW_TAGS], *nefs]
+    try:
+        r = subprocess.run([find_exiftool(), "-@", "-"], input="\n".join(args), capture_output=True,
+                           text=True, encoding="utf-8", timeout=600, **NO_WINDOW)
+    except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+        return [WriteResult(False, error=str(e)) for _ in jobs]
+    previews: dict[str, dict] = {}
+    start = r.stdout.find("[")
+    if start >= 0:
+        try:
+            for d in json.loads(r.stdout[start:]):
+                previews[str(Path(d.get("SourceFile", "")))] = {k: d[k] for k in PREVIEW_TAGS if k in d}
+        except ValueError:
+            pass
+    out = []
+    for (rating, tags, nef, jpeg), ok in zip(jobs, valid):
+        main = nef if nef is not None and nef.exists() else jpeg
+        if not ok or main is None:
+            out.append(WriteResult(False, error="파일 없음"))
+            continue
+        st = main.stat()
+        out.append(WriteResult(True, st.st_size, st.st_mtime, previews.get(str(nef), {}) if nef else {}))
+    return out

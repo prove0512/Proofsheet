@@ -198,4 +198,6 @@ EN: dict[str, str] = {
     "별점·태그를 사진 파일에도 써요 (라이트룸에서 보임)": "Ratings and tags are written into the photo files (visible in Lightroom)",
     "별점·태그를 Proofsheet에만 저장해요": "Ratings and tags are kept in Proofsheet only",
     "파일에 별점·태그": "Write to files",
+    "예전 별점·태그 {n}장을 사진 파일에 쓰는 중…": "Writing earlier ratings and tags of {n} photos into the files…",
+    "별점·태그 {n}장을 사진 파일에 썼어요 — 라이트룸에서 보여요": "Wrote ratings and tags of {n} photos into the files — Lightroom can see them",
 }

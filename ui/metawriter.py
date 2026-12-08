@@ -10,7 +10,7 @@ import threading
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
-from core.metawrite import write_meta
+from core.metawrite import write_meta_batch
 
 DELAY_MS = 1500
 
@@ -25,19 +25,19 @@ class _Thread(QThread):
 
     def run(self) -> None:
         while True:
-            job = self.q.get()
-            if job is None:
+            batch = self.q.get()
+            if batch is None:
                 return
-            p, rating, tags, nef, jpeg = job
-            r = write_meta(rating, tags, nef, jpeg)
+            results = write_meta_batch([job[1:] for job in batch])
             with self.lock:
-                self.results.append((p, r))
+                self.results += [(job[0], r) for job, r in zip(batch, results)]
             self.notify.emit()
 
 
 class MetaWriter(QObject):
     result_ready = Signal()
     failed = Signal(str)
+    written = Signal(int)
 
     def __init__(self, lib, parent=None):
         super().__init__(parent)
@@ -58,19 +58,29 @@ class MetaWriter(QObject):
         self._timer.start()
 
     def _flush(self) -> None:
-        for p in self._pending.values():      # 지금 값을 찍어서 넘김 (스레드에서 객체를 읽지 않게)
-            self._thread.q.put((p, p.rating, sorted(p.tags), p.nef, p.jpeg))
+        if self._pending:                     # 지금 값을 찍어서 넘김 (스레드에서 객체를 읽지 않게)
+            self._thread.q.put([(p, p.rating, sorted(p.tags), p.nef, p.jpeg) for p in self._pending.values()])
         self._pending.clear()
+
+    def write_all(self, photos) -> None:
+        """예전에 셀렉한 폴더: 별점·태그가 있는 사진을 한꺼번에 파일에 쓰기."""
+        for p in photos:
+            self._pending[id(p)] = p
+        self._flush()
 
     def _apply(self) -> None:
         with self._thread.lock:
             results, self._thread.results = self._thread.results, []
+        done = 0
         for p, r in results:
             if r.ok:
+                done += 1
                 self.lib.meta_written(p, r.size, r.mtime, r.preview)
             elif not self._warned:
                 self._warned = True
                 self.failed.emit(r.error)
+        if done:
+            self.written.emit(done)
 
     def close(self) -> None:
         """남은 것을 다 쓰고 끝낸다 (창 닫을 때)."""

@@ -262,6 +262,16 @@ class MainWindow(QMainWindow):
         self.meta_writer.enabled = config.write_meta
         self.meta_writer.failed.connect(lambda e: self._flash(tr("사진 파일에 별점을 쓰지 못했어요 (읽기 전용?)")))
         session.lib.on_meta_change = self.meta_writer.changed
+        # 예전에 셀렉해 둔 폴더: 별점·태그가 아직 파일에 없으면 한 번 한꺼번에 써 둔다
+        if config.write_meta and session.lib.db.get_setting("xmp_synced") != "1":
+            marked = [p for p in session.photos if p.rating or p.tags]
+            if marked:
+                self.meta_writer.write_all(marked)
+                QTimer.singleShot(800, lambda n=len(marked): self._flash(
+                    tr("예전 별점·태그 {n}장을 사진 파일에 쓰는 중…", n=n)))
+                self.meta_writer.written.connect(self._xmp_synced)
+            else:
+                self._xmp_synced(0)
         self.focus = FocusWorker(self)
         self.focus.done.connect(self._sharp_done)
         self.focus.start()
@@ -709,6 +719,14 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._place_overlays()
+
+    def _xmp_synced(self, n: int) -> None:
+        lib = self.session.lib
+        if lib.db.get_setting("xmp_synced") != "1":
+            lib.db.set_setting("xmp_synced", "1")
+            lib.db.commit()
+            if n:
+                self._flash(tr("별점·태그 {n}장을 사진 파일에 썼어요 — 라이트룸에서 보여요", n=n))
 
     # ---------- A/B 비교 (W) ----------
 
