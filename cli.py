@@ -1,6 +1,6 @@
-"""터미널용 BurstCull. 모든 작업은 core.library.Library 를 통해서만 한다.
+"""터미널용 Proofsheet. 모든 작업은 core.library.Library 를 통해서만 한다.
 
-셀렉 결과(burstcull.db)는 사진 폴더 안에 저장된다.
+셀렉 결과(proofsheet.db)는 사진 폴더 안에 저장된다.
 
 자주 쓰는 순서:
     python cli.py scan    ~/Pictures/2026-12-01            # 폴더 등록 + 그룹 목록
@@ -278,7 +278,7 @@ def _gap(text: str):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(description="BurstCull — 연사 그룹 단위 사진 셀렉션")
+    ap = argparse.ArgumentParser(description="Proofsheet — 연사 그룹 단위 사진 셀렉션")
     sub = ap.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("scan", help="폴더를 등록/갱신하고 그룹 목록 출력")

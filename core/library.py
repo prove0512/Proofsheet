@@ -1,7 +1,7 @@
 """앱의 중심(코어). CLI든 나중의 UI든 전부 이 Library를 통해서만 일한다.
 
 Library 하나 = 사진 폴더 하나.
-DB는 SSD에서 작업하고 사진 폴더/burstcull.db 에 사본을 둔다 (core/store.py).
+DB는 SSD에서 작업하고 사진 폴더/proofsheet.db 에 사본을 둔다 (core/store.py).
 
     폴더 스캔 → EXIF 읽기 → DB 저장 → 연사 그룹 번호 매기기
     셀렉 상태(pick/reject) 변경, 태그 붙이기/찾기, 결과 폴더로 정리
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import sqlite3
 
-from core.db import DB_NAME, Database
+from core.db import DB_NAME, OLD_DB_NAMES, Database
 from core.exif import EXIF_VERSION, fill_exif, run_exiftool
 from core.grouping import DEFAULT_GAP, auto_gap, group_bursts
 from core.models import Burst, Photo
@@ -193,8 +193,8 @@ class Library:
 
 
 def find_libraries(root: str | Path) -> list[Path]:
-    """root 아래에서 BurstCull DB가 있는 사진 폴더들을 찾는다 (여러 날짜 폴더 검색용)."""
+    """root 아래에서 Proofsheet DB가 있는 사진 폴더들을 찾는다 (여러 날짜 폴더 검색용)."""
     root = Path(root).expanduser().resolve()
-    found = [db.parent for db in root.rglob(DB_NAME)
-             if not any(part.startswith(".") for part in db.relative_to(root).parts)]
+    found = {db.parent for name in (DB_NAME, *OLD_DB_NAMES) for db in root.rglob(name)
+             if not any(part.startswith(".") for part in db.relative_to(root).parts)}
     return sorted(found)

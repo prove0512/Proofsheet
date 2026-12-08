@@ -119,7 +119,7 @@ class MainWindow(QMainWindow):
         self._shown_path = None
         self._shown_photo = None
 
-        self.setWindowTitle(f"BurstCull — {session.lib.root.name}")
+        self.setWindowTitle(f"Proofsheet — {session.lib.root.name}")
         self.setAttribute(Qt.WA_InputMethodEnabled, False)   # 한글 입력기가 단축키를 가로채지 않게
         self.resize(1500, 1000)
 

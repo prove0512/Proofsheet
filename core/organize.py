@@ -1,7 +1,7 @@
 """셀렉 결과대로 파일을 폴더 안에서 정리한다.
 
     사진폴더/
-    ├── burstcull.db
+    ├── proofsheet.db
     ├── JPEG/          ← 미정
     │   ├── Pass/      ← 픽
     │   └── Fail/      ← 제외

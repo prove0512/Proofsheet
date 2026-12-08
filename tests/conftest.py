@@ -4,6 +4,6 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def isolated_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("BURSTCULL_HOME", str(tmp_path / "_burstcull_home"))
+    monkeypatch.setenv("BURSTCULL_HOME", str(tmp_path / "_proofsheet_home"))
     monkeypatch.delenv("BURSTCULL_CONFIG", raising=False)
-    return tmp_path / "_burstcull_home"
+    return tmp_path / "_proofsheet_home"

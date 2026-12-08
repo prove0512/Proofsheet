@@ -167,6 +167,6 @@ EN: dict[str, str] = {
     "{src} 에서 사진을 찾지 못했어요.": "No photos found in {src}.",
     "{n}개 복사": "{n} copied", ", 문제 {n}건: {p}": ", {n} problems: {p}",
     "언어": "Language", "자동 (시스템)": "Auto (system)",
-    "언어는 다시 열면 바뀌어요.": "Language changes after restarting BurstCull.",
+    "언어는 다시 열면 바뀌어요.": "Language changes after restarting Proofsheet.",
     "{n}개 그룹": "{n} groups",
 }

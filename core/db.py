@@ -1,4 +1,4 @@
-"""SQLite 저장소 — 사진 폴더마다 하나씩 (폴더/burstcull.db).
+"""SQLite 저장소 — 사진 폴더마다 하나씩 (폴더/proofsheet.db).
 
 SQL은 전부 이 파일 안에만 둔다. 다른 코드는 Photo 객체만 주고받는다.
 
@@ -15,7 +15,23 @@ from typing import Iterable
 
 from core.models import STATES, Photo
 
-DB_NAME = "burstcull.db"
+DB_NAME = "proofsheet.db"
+OLD_DB_NAMES = ("burstcull.db",)          # 예전 이름 (BurstCull 시절)
+
+
+def folder_db(root: Path) -> Path:
+    """사진 폴더의 DB 사본 경로. 예전 이름의 파일이 있으면 새 이름으로 바꿔 쓴다."""
+    new = root / DB_NAME
+    if not new.exists():
+        for old_name in OLD_DB_NAMES:
+            old = root / old_name
+            if old.exists():
+                try:
+                    old.rename(new)
+                except OSError:          # 읽기 전용 카드 등: 예전 파일 그대로 읽기
+                    return old
+                break
+    return new
 SCHEMA_VERSION = 2
 
 SCHEMA = """

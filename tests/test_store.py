@@ -139,3 +139,10 @@ def test_folder_cover_prefers_best_pass(tmp_path):
         best = lib2.select(["3"])[0]                           # 별점 5인 Pass
     assert folder_cover(folder, store) == store.path(best, "small")
     assert folder_cover(tmp_path / "nothing", store) is None
+
+
+def test_old_db_name_is_adopted(tmp_path):
+    from core.db import folder_db
+    (tmp_path / "burstcull.db").write_bytes(b"x")
+    assert folder_db(tmp_path) == tmp_path / DB_NAME
+    assert (tmp_path / DB_NAME).exists() and not (tmp_path / "burstcull.db").exists()

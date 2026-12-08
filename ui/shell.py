@@ -26,7 +26,7 @@ class Shell(QMainWindow):
     def __init__(self, config: Config):
         super().__init__()
         self.config = config
-        self.setWindowTitle("BurstCull")
+        self.setWindowTitle("Proofsheet")
         self.resize(1500, 950)
         if config.window_geometry:
             self.restoreGeometry(QByteArray.fromBase64(config.window_geometry.encode()))
@@ -78,7 +78,7 @@ class Shell(QMainWindow):
         try:
             lib = Library(root, create=True)         # 폴더 탭에서 이미 스캔함
         except (NotADirectoryError, LookupError, RuntimeError) as e:
-            QMessageBox.critical(self, "BurstCull", str(e))
+            QMessageBox.critical(self, "Proofsheet", str(e))
             return
         win = MainWindow(Session(lib, auto_advance=self.config.advance_after_mark), self.config)
         win.setWindowFlags(Qt.Widget)

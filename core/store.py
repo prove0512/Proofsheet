@@ -1,7 +1,7 @@
 """셀렉 DB를 SSD와 사진 폴더 두 군데에 두는 규칙.
 
-  작업용 : SSD  ~/Library/Application Support/BurstCull/libraries/<폴더ID>.db
-  사본   : 사진 폴더/burstcull.db   (결과물과 같이 남고, PC를 리셋해도 여기서 복구)
+  작업용 : SSD  ~/Library/Application Support/Proofsheet/libraries/<폴더ID>.db
+  사본   : 사진 폴더/proofsheet.db   (결과물과 같이 남고, PC를 리셋해도 여기서 복구)
 
 - 폴더마다 고유 ID(library_id)를 DB 안에 저장 → 폴더를 옮기거나 이름을 바꿔도 같은 짝을 찾는다.
 - 저장할 때마다 수정 번호(revision)가 올라가고, 열 때는 번호가 큰 쪽을 쓴다.
@@ -18,10 +18,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from core.db import DB_NAME
+from core.db import folder_db as folder_db_path
 from core.models import nfc
 from core.paths import libraries_dir
 
-TMP_NAME = ".burstcull.db.tmp"
+TMP_NAME = ".proofsheet.db.tmp"
 
 
 @dataclass
@@ -59,7 +60,7 @@ def copy_db(src: Path, dst: Path) -> None:
 
 
 def mirror_to(conn: sqlite3.Connection, folder: Path) -> None:
-    """열려 있는 작업 DB를 사진 폴더의 burstcull.db 로 복사. 실패하면 OSError/sqlite3.Error."""
+    """열려 있는 작업 DB를 사진 폴더의 proofsheet.db 로 복사. 실패하면 OSError/sqlite3.Error."""
     tmp = folder / TMP_NAME
     d = sqlite3.connect(tmp)
     try:
@@ -93,7 +94,7 @@ class _Index:
 def resolve_working_db(root: Path, create: bool) -> tuple[Path, str]:
     """사진 폴더 root 에 대한 SSD 작업 DB 경로와 폴더 ID를 정한다 (필요하면 사본에서 복원)."""
     index = _Index()
-    folder_db = root / DB_NAME
+    folder_db = folder_db_path(root)
     folder_ident = read_identity(folder_db) if folder_db.exists() else None
 
     library_id = (folder_ident and folder_ident.library_id) or index.get(root)
@@ -139,7 +140,7 @@ class FolderSummary:
 
 def _newest_db(root: Path) -> Path | None:
     """폴더 사본과 SSD 사본 중 더 최신인 DB 파일 (읽기 전용으로 보기만)."""
-    folder_db = root / DB_NAME
+    folder_db = folder_db_path(root)
     folder_ident = read_identity(folder_db) if folder_db.exists() else None
     library_id = (folder_ident and folder_ident.library_id) or _Index().get(root)
     work = libraries_dir() / f"{library_id}.db" if library_id else None

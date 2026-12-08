@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (QComboBox, QAbstractItemView, QAbstractSpinBox, Q
                                QSizePolicy, QSplitter, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from core.config import Config
-from core.db import DB_NAME
+from core.db import DB_NAME, OLD_DB_NAMES
 from core.extract import extract_jpegs, needs_jpeg
 from core.finalize import apply_finalize, plan_finalize
 from core.grouping import DEFAULT_GAP
@@ -74,7 +74,7 @@ class _DbMarkDelegate(QStyledItemDelegate):
 
     def has_db(self, path: str) -> bool:
         if path not in self._known:
-            self._known[path] = (Path(path) / DB_NAME).exists()
+            self._known[path] = any((Path(path) / n).exists() for n in (DB_NAME, *OLD_DB_NAMES))
         return self._known[path]
 
     def paint(self, p: QPainter, option, index: QModelIndex) -> None:
@@ -127,7 +127,7 @@ class HomeWindow(QMainWindow):
         self.before_change = None       # 셸이 넣어 줌: 파일을 바꾸기 전에 그 폴더의 셀렉 탭 닫기
         self.icons = QFileIconProvider()
 
-        self.setWindowTitle("BurstCull")
+        self.setWindowTitle("Proofsheet")
         self.resize(1300, 800)
         self.setAcceptDrops(True)
 
@@ -619,7 +619,7 @@ class HomeWindow(QMainWindow):
         with Library(self.folder) as lib:
             moves = plan_moves(lib, flatten=flatten)
             if not moves:
-                QMessageBox.information(self, "BurstCull", tr("옮길 파일이 없어요. 이미 그 상태예요."))
+                QMessageBox.information(self, "Proofsheet", tr("옮길 파일이 없어요. 이미 그 상태예요."))
                 return
             summary: dict[str, int] = {}
             for m in moves:
@@ -695,8 +695,8 @@ class HomeWindow(QMainWindow):
     def _language_changed(self) -> None:
         self.config.language = self.lang.currentData()
         self.config.save()
-        QMessageBox.information(self, "BurstCull", tr("언어는 다시 열면 바뀌어요.")
-                                + "\nLanguage changes after restarting BurstCull.")
+        QMessageBox.information(self, "Proofsheet", tr("언어는 다시 열면 바뀌어요.")
+                                + "\nLanguage changes after restarting Proofsheet.")
 
     def clear_cache(self) -> None:
         if QMessageBox.question(self, tr("캐시 비우기"), tr("SSD 프록시 캐시를 전부 지울까요?\n"
@@ -739,7 +739,7 @@ class HomeWindow(QMainWindow):
 
     def _review_import(self, source: Path, dest_root: Path, photos: list) -> None:
         if not photos:
-            QMessageBox.information(self, "BurstCull", tr("{src} 에서 사진을 찾지 못했어요.", src=source))
+            QMessageBox.information(self, "Proofsheet", tr("{src} 에서 사진을 찾지 못했어요.", src=source))
             return
         dlg = ImportDialog(source, dest_root, photos, self.config.folder_format,
                            self.config.day_start_hour, self)

@@ -21,7 +21,7 @@ from core.organize import LAYOUT
 
 # 큰 것부터 시도. 기종마다 들어 있는 미리보기가 다르다.
 PREVIEW_TAGS = ["JpgFromRaw", "OtherImage", "PreviewImage"]
-MARK = "BurstCull: NEF 내장 JPEG"
+MARK = "Proofsheet: NEF 내장 JPEG"
 CHUNK = 200
 
 

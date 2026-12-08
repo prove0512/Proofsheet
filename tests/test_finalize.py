@@ -29,7 +29,7 @@ def trash_into(bin_dir):
 
 def files(root):
     return sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
-                  if p.is_file() and p.name != "burstcull.db")
+                  if p.is_file() and p.name != "proofsheet.db")
 
 
 def test_finalize_keeps_pass_raw_deletes_fail_keeps_jpeg_for_undecided(tmp_path, monkeypatch):

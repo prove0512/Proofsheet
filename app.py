@@ -1,9 +1,9 @@
-"""BurstCull 실행.
+"""Proofsheet 실행.
 
     python app.py                        # 시작 화면 (폴더 브라우저)
     python app.py ~/Pictures/2026-12-01  # 그 폴더로 바로 셀렉
 
-BurstCull.app 아이콘에 폴더를 끌어다 놓아도 바로 열린다.
+Proofsheet.app 아이콘에 폴더를 끌어다 놓아도 바로 열린다.
 사진은 SSD 프록시 캐시에서 보여주고, 캐시는 셀렉하는 동안 뒤에서 채워진다.
 """
 from __future__ import annotations
@@ -41,7 +41,7 @@ class App(QApplication):
 
     def __init__(self, argv):
         super().__init__(argv)
-        self.setApplicationName("BurstCull")
+        self.setApplicationName("Proofsheet")
         dark_palette(self)
         self.config = Config.load()
         from ui import i18n

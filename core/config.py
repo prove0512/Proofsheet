@@ -1,9 +1,9 @@
 """앱 전체 설정 (폴더마다가 아니라 사용자 한 명 기준).
 
 빠른 태그 목록, 자동 넘김 같은 취향 설정을 JSON 파일 하나에 저장한다.
-  macOS : ~/Library/Application Support/BurstCull/config.json
+  macOS : ~/Library/Application Support/Proofsheet/config.json
   환경변수 BURSTCULL_CONFIG 로 바꿀 수 있음
-PC를 리셋해도 사진 폴더의 셀렉 결과(burstcull.db)는 안전하고, 여기엔 취향만 있다.
+PC를 리셋해도 사진 폴더의 셀렉 결과(proofsheet.db)는 안전하고, 여기엔 취향만 있다.
 """
 from __future__ import annotations
 

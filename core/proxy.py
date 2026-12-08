@@ -1,6 +1,6 @@
 """프록시 캐시 — 느린 외장하드/카드 대신 SSD에서 셀렉하기 위한 JPEG 사본.
 
-  ~/Library/Caches/BurstCull/proxies/
+  ~/Library/Caches/Proofsheet/proxies/
       small/ab/abcdef….jpg   NEF 내장 작은 미리보기 (Z6: 640px, ~100KB) — 썸네일·첫 화면용
       full/ab/abcdef….jpg    NEF 내장 원본 크기 JPEG (Z6: 6048px, ~1.2MB) — 100% 확대까지
 

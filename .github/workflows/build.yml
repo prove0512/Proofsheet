@@ -1,5 +1,5 @@
 # 태그(v0.2 같은)를 올리거나 Actions 탭에서 직접 실행하면
-# Windows / Mac 용 BurstCull을 만들어 Releases(태그일 때)와 Artifacts에 올린다.
+# Windows / Mac 용 Proofsheet을 만들어 Releases(태그일 때)와 Artifacts에 올린다.
 name: build
 
 on:
@@ -48,24 +48,24 @@ jobs:
         run: python -m pytest -q
 
       - name: 빌드
-        run: pyinstaller --noconfirm BurstCull.spec
+        run: pyinstaller --noconfirm Proofsheet.spec
 
       - name: 묶기 (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Copy-Item exiftool dist\BurstCull\ -Recurse
-          Compress-Archive dist\BurstCull BurstCull-Windows.zip
+          Copy-Item exiftool dist\Proofsheet\ -Recurse
+          Compress-Archive dist\Proofsheet Proofsheet-Windows.zip
       - name: 묶기 (Mac)
         if: runner.os == 'macOS'
-        run: cd dist && ditto -c -k --keepParent BurstCull.app ../BurstCull-Mac.zip
+        run: cd dist && ditto -c -k --keepParent Proofsheet.app ../Proofsheet-Mac.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BurstCull-${{ runner.os }}
-          path: BurstCull-*.zip
+          name: Proofsheet-${{ runner.os }}
+          path: Proofsheet-*.zip
       - name: Release에 올리기
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: BurstCull-*.zip
+          files: Proofsheet-*.zip
