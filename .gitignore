@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.sqlite3
+.tools/
+build/
+dist/
+exiftool/
+.DS_Store
