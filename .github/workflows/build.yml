@@ -31,8 +31,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          # exiftool.org는 다운로드를 SourceForge로 넘긴다 → 최신 버전 번호만 받고 파일은 SourceForge에서
           $ver = (Invoke-WebRequest https://exiftool.org/ver.txt -UseBasicParsing).Content.Trim()
-          Invoke-WebRequest "https://exiftool.org/exiftool-${ver}_64.zip" -OutFile et.zip
+          Write-Host "ExifTool $ver"
+          curl.exe -fL --retry 3 -o et.zip "https://sourceforge.net/projects/exiftool/files/exiftool-${ver}_64.zip/download"
           Expand-Archive et.zip -DestinationPath et
           $dir = Get-ChildItem et -Directory | Select-Object -First 1
           New-Item -ItemType Directory exiftool | Out-Null
