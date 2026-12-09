@@ -316,7 +316,7 @@ class HomeWindow(QMainWindow):
         self.columns.selectionModel().currentChanged.connect(
             lambda idx, _prev: idx.isValid() and self.select_folder(self.fs.filePath(idx)))
         self.btn_start.clicked.connect(lambda: self.start())
-        self.btn_scan.clicked.connect(self.run_scan)
+        self.btn_scan.clicked.connect(lambda: self.run_scan())
         self.btn_cache.clicked.connect(self.run_cache)
         self.btn_extract.clicked.connect(self.run_extract)
         self.btn_organize.clicked.connect(lambda: self.run_organize(flatten=False))
@@ -326,7 +326,7 @@ class HomeWindow(QMainWindow):
         self.btn_finalize.clicked.connect(self.run_finalize)
         self.btn_cancel.clicked.connect(lambda: self.job and self.job.cancel())
         self.btn_clear_cache.clicked.connect(self.clear_cache)
-        self.btn_import.clicked.connect(self.import_card)
+        self.btn_import.clicked.connect(lambda: self.import_card())   # clicked가 넘기는 True/False를 경로로 받지 않게
 
         self._pending_reveal = None
         self.fs.directoryLoaded.connect(self._directory_loaded)
