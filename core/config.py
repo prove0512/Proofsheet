@@ -27,6 +27,7 @@ class Config:
     quick_tags: list[str] = field(default_factory=list)   # Shift+1~9 에 대응
     language: str = "auto"          # 'auto' / 'ko' / 'en'
     sound: bool = False             # Pass/Fail 효과음
+    open_after_finish: bool = True  # 정리·마무리가 끝나면 Finder/탐색기로 폴더 열기
     write_meta: bool = True         # 별점·태그를 사진 파일(XMP)에도 바로 씀 → 라이트룸에서 보임
     show_clipping: bool = False     # 명부·암부 클리핑 표시 (⇧X, 히스토그램 클릭)
     advance_after_mark: bool = False  # Pass/Fail 후 자동으로 다음 사진 (` 키로 켜고 끔)

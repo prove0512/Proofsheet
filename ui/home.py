@@ -18,10 +18,11 @@ from ui.i18n import tr
 from ui.sizes import SizeCache, human
 
 import shutil
+import sys
 from pathlib import Path
 
-from PySide6.QtCore import QDir, QFileInfo, QModelIndex, QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QImageReader, QPainter, QPixmap
+from PySide6.QtCore import QUrl, QDir, QFileInfo, QModelIndex, QSize, Qt, Signal
+from PySide6.QtGui import QDesktopServices, QIcon, QImageReader, QPainter, QPixmap
 from PySide6.QtWidgets import (QComboBox, QAbstractItemView, QAbstractSpinBox, QCheckBox, QColumnView, QDialog, QDoubleSpinBox, QFileDialog,
                                QFileIconProvider, QFileSystemModel, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton,
@@ -684,16 +685,21 @@ class HomeWindow(QMainWindow):
                 summary[dest] = summary.get(dest, 0) + 1
         text = "\n".join(f"  {k:<14} {v}" for k, v in sorted(summary.items()))
         title = tr("정리 되돌리기") if flatten else tr("결과 정리")
-        if QMessageBox.question(self, title, tr("파일 {n}개를 옮길까요?", n=len(moves)) + f"\n\n{text}\n\n"
-                                + tr("같은 폴더 안에서 이동만 하고, 지우거나 덮어쓰지 않아요.")) != QMessageBox.Yes:
+        box = QMessageBox(QMessageBox.Question, title, tr("파일 {n}개를 옮길까요?", n=len(moves)) + f"\n\n{text}\n\n"
+                          + tr("같은 폴더 안에서 이동만 하고, 지우거나 덮어쓰지 않아요."),
+                          QMessageBox.Yes | QMessageBox.No, self)
+        reveal = self._reveal_checkbox()
+        box.setCheckBox(reveal)
+        if box.exec() != QMessageBox.Yes:
             return
         folder = self.folder
+        after = self._after_reveal(reveal, folder)
 
         def work(progress, cancelled):
             with Library(folder) as lib:
                 done, skipped = apply_moves(lib, plan_moves(lib, flatten=flatten))
             return tr("옮김 {n}개", n=len(done)) + (tr(", 건너뜀 {n}개", n=len(skipped)) if skipped else "")
-        self._run(title, work)
+        self._run(title, work, after)
 
     def run_finalize(self) -> None:
         """Pass는 RAW 보관, Fail은 삭제, 미정은 JPEG만 보관 — 확인을 받고 휴지통으로."""
@@ -731,6 +737,9 @@ class HomeWindow(QMainWindow):
             box.setText(text)
             state["plan"] = plan
         check.toggled.connect(update)
+        reveal = self._reveal_checkbox()                   # 체크박스 자리는 하나라 아래 줄에 직접 끼움
+        grid = box.layout()
+        grid.addWidget(reveal, grid.rowCount(), 0, 1, grid.columnCount())
         update()
         box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
         box.button(QMessageBox.Ok).setText(tr("휴지통으로 보내기"))
@@ -738,6 +747,7 @@ class HomeWindow(QMainWindow):
         if box.exec() != QMessageBox.Ok:
             return
         delete_pass_jpeg = check.isChecked()
+        after = self._after_reveal(reveal, folder)
 
         def work(progress, cancelled):
             with Library(folder) as lib:
@@ -746,7 +756,24 @@ class HomeWindow(QMainWindow):
                                                  cancelled=cancelled)
             return (tr("휴지통으로 {n}개 ({gb:.1f}GB)", n=moved, gb=plan.trash_bytes / 1e9)
                     + (tr(", 확인 필요 {n}건: {p}", n=len(problems), p=problems[0]) if problems else ""))
-        self._run(tr("셀렉 마무리"), work)
+        self._run(tr("셀렉 마무리"), work, after)
+
+    # ---------- 끝나면 Finder/탐색기로 열기 ----------
+
+    def _reveal_checkbox(self) -> QCheckBox:
+        label = tr("끝나면 탐색기에서 폴더 열기") if sys.platform == "win32" else tr("끝나면 Finder에서 폴더 열기")
+        cb = QCheckBox(label)
+        cb.setChecked(self.config.open_after_finish)
+        return cb
+
+    def _after_reveal(self, cb: QCheckBox, folder: Path):
+        """체크 상태를 기억하고, 켜져 있으면 작업이 끝난 뒤 폴더를 연다."""
+        if cb.isChecked() != self.config.open_after_finish:
+            self.config.open_after_finish = cb.isChecked()
+            self.config.save()
+        if not cb.isChecked():
+            return None
+        return lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def _language_changed(self) -> None:
         self.config.language = self.lang.currentData()

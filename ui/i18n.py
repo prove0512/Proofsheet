@@ -206,4 +206,6 @@ EN: dict[str, str] = {
     "이어서 셀렉 · {name}": "Resuming at {name}",
     "⇧숫자 이 사진   {alt}숫자 그룹 전체   Enter 새 태그   {alt}Enter 빠른 태그로 등록":
         "⇧+number this photo   {alt}number whole burst   Enter new tag   {alt}Enter save as quick tag",
+    "끝나면 Finder에서 폴더 열기": "Open the folder in Finder when done",
+    "끝나면 탐색기에서 폴더 열기": "Open the folder in Explorer when done",
 }
