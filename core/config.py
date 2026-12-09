@@ -36,6 +36,7 @@ class Config:
     keep_zoom_in_group: bool = True  # 같은 그룹 안에서 넘길 때 확대 위치 유지
     cache_limit_gb: float = 10.0    # 프록시 캐시 최대 용량
     recent_folders: list[str] = field(default_factory=list)   # 시작 화면 '최근' 목록
+    done_folders: list[str] = field(default_factory=list)     # ⚑ 셀렉 완료로 표시한 폴더
     browser_root: str = ""          # 폴더 탭 트리가 보여주던 위치
     browser_folder: str = ""        # 마지막으로 고른 폴더
     scope_color: bool = True        # 스코프 컬러/흑백 (스코프 구석 버튼)

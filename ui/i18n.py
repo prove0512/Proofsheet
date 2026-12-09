@@ -207,4 +207,6 @@ EN: dict[str, str] = {
     "⇧숫자 이 사진   {alt}숫자 그룹 전체   Enter 새 태그   {alt}Enter 빠른 태그로 등록":
         "⇧+number this photo   {alt}number whole burst   Enter new tag   {alt}Enter save as quick tag",
     "Finder에서 열기": "Show in Finder", "탐색기에서 열기": "Show in Explorer",
+    "셀렉 완료": "Culled", "셀렉할 것 {s}": "{s} left to cull",
+    "⚑ 셀렉 완료로 표시": "⚑ Mark as culled", "셀렉 완료 표시 해제": "Unmark culled",
 }

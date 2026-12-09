@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 from ui.i18n import tr
-from ui.sizes import SizeCache, human
+from ui.sizes import SizeCache, human, human_size
 
 import shutil
 import sys
@@ -68,16 +68,18 @@ def _places() -> list[tuple[str, Path]]:
 class _DbMarkDelegate(QStyledItemDelegate):
     """컬럼 보기에서 셀렉 DB가 있는 폴더 이름 오른쪽에 호박색 점."""
 
-    def __init__(self, fs: QFileSystemModel, sizes, parent=None):
+    def __init__(self, fs: QFileSystemModel, sizes, is_done, parent=None):
         super().__init__(parent)
         self.fs = fs
-        self.sizes = sizes                    # 폴더 용량 (오른쪽에, 같은 폴더 안 크기 순으로 빨강→초록)
-        self._rank: dict[str, dict[str, float]] = {}   # 부모 폴더 → {자식 경로: 0(가장 큼)~1(가장 작음)}
-        sizes.ready.connect(lambda *_: self._rank.clear())
+        self.sizes = sizes                    # 폴더 용량: 같은 폴더 안에서 남은 용량이 클수록 빨강, 작을수록 초록
+        self.is_done = is_done                # 함수: '셀렉 완료' 표시한 폴더인지 (⚑, 색 계산에서 빠짐)
+        self._range: dict[str, tuple[int, int]] = {}    # 부모 폴더 → (가장 작은, 가장 큰 남은 용량)
+        sizes.ready.connect(lambda *_: self._range.clear())
         self._known: dict[str, bool] = {}
 
     def forget(self, path: str) -> None:
         self._known.pop(path, None)
+        self._range.clear()
 
     def has_db(self, path: str) -> bool:
         if path not in self._known:
@@ -88,34 +90,40 @@ class _DbMarkDelegate(QStyledItemDelegate):
         path = self.fs.filePath(index)
         if not self.fs.isDir(index):
             return human(self.fs.size(index))
-        n = self.sizes.get(path)
-        return "…" if n is None else human(n)
+        if self.sizes.skipped(path):
+            return ""
+        sz = self.sizes.get(path)
+        text = "…" if sz is None else human_size(sz)
+        return ("⚑ " if self.is_done(path) else "") + text
 
     def _size_color(self, index: QModelIndex):
-        """같은 폴더 안 형제 폴더들 중 크기 순위: 가장 큰 것 빨강 → 가장 작은 것 초록."""
-        if not self.fs.isDir(index):
+        """남은(셀렉 안 한) 용량을 같은 폴더 안 최솟값~최댓값 사이에서: 큰 쪽 빨강 → 작은 쪽 초록."""
+        path = self.fs.filePath(index)
+        if not self.fs.isDir(index) or self.is_done(path):
+            return theme.qcolor(theme.FAINT)
+        sz = self.sizes.get(path)
+        if sz is None or sz.pending <= 0:
             return theme.qcolor(theme.FAINT)
         parent = index.parent()
         key = self.fs.filePath(parent)
-        ranks = self._rank.get(key)
-        if ranks is None:
-            known = []
+        rng = self._range.get(key)
+        if rng is None:
+            vals = []
             for r in range(self.fs.rowCount(parent)):
                 child = self.fs.index(r, 0, parent)
-                if self.fs.isDir(child):
-                    path = self.fs.filePath(child)
-                    n = self.sizes.get(path)
-                    if n is not None:
-                        known.append((n, path))
-            known.sort(reverse=True)
-            last = max(1, len(known) - 1)
-            ranks = {path: i / last for i, (_n, path) in enumerate(known)} if len(known) > 1 else {}
-            self._rank[key] = ranks
-        t = ranks.get(self.fs.filePath(index))
-        if t is None:
+                cp = self.fs.filePath(child)
+                if self.fs.isDir(child) and not self.is_done(cp):
+                    c = self.sizes.get(cp)
+                    if c is not None and c.pending > 0:
+                        vals.append(c.pending)
+            rng = (min(vals), max(vals)) if len(vals) > 1 else (0, 0)
+            self._range[key] = rng
+        lo, hi = rng
+        if hi <= lo:
             return theme.qcolor(theme.FAINT)
+        t = 1 - (sz.pending - lo) / (hi - lo)          # 가장 큼 → 0(빨강), 가장 작음 → 1(초록)
         c = QColor(theme.red_to_green(t))
-        c.setAlpha(200)
+        c.setAlpha(215)
         return c
 
     def initStyleOption(self, option, index: QModelIndex) -> None:
@@ -131,9 +139,17 @@ class _DbMarkDelegate(QStyledItemDelegate):
         f = option.font
         f.setPointSizeF(f.pointSizeF() * 0.85)
         p.setFont(f)
-        p.setPen(self._size_color(index))
         r = option.rect.adjusted(0, 0, -34, 0)                         # ● 와 ▸ 자리 비우기
-        p.drawText(r, Qt.AlignRight | Qt.AlignVCenter, text)
+        if text.startswith("⚑ "):                                      # 완료 깃발은 초록, 용량은 회색
+            size_txt = text[2:]
+            p.setPen(theme.qcolor(theme.FAINT))
+            p.drawText(r, Qt.AlignRight | Qt.AlignVCenter, size_txt)
+            w = p.fontMetrics().horizontalAdvance(size_txt + " ")
+            p.setPen(theme.qcolor(theme.PASS))
+            p.drawText(r.adjusted(0, 0, -w, 0), Qt.AlignRight | Qt.AlignVCenter, "⚑")
+        else:
+            p.setPen(self._size_color(index))
+            p.drawText(r, Qt.AlignRight | Qt.AlignVCenter, text)
         p.restore()
         if self.has_db(self.fs.filePath(index)):
             p.save()
@@ -235,8 +251,8 @@ class HomeWindow(QMainWindow):
         self.columns.setModel(self.fs)
         self.columns.setColumnWidths([220] * 24)
         self.columns.setResizeGripsVisible(False)
-        self.sizes = SizeCache(self)
-        self.mark = _DbMarkDelegate(self.fs, self.sizes, self.columns)
+        self.sizes = SizeCache(lambda: self.config.done_folders, self)
+        self.mark = _DbMarkDelegate(self.fs, self.sizes, self.is_done, self.columns)
         self.sizes.ready.connect(lambda *_: self.columns.viewport().update())
         self.sizes.ready.connect(self._size_ready)
         self.columns.setItemDelegate(self.mark)
@@ -299,7 +315,15 @@ class HomeWindow(QMainWindow):
         self.btn_reveal = QPushButton(tr("탐색기에서 열기") if sys.platform == "win32" else tr("Finder에서 열기"))
         self.btn_reveal.setObjectName("row")
         self.btn_reveal.clicked.connect(lambda: self.folder and self.open_in_finder(self.folder))
-        iv.addWidget(self.btn_reveal, 0, Qt.AlignLeft)
+        reveal_row = QHBoxLayout()
+        reveal_row.setContentsMargins(0, 0, 0, 0)
+        reveal_row.addWidget(self.btn_reveal)
+        self.btn_done = QPushButton()
+        self.btn_done.setObjectName("row")
+        self.btn_done.clicked.connect(lambda: self.folder and self.toggle_done(self.folder))
+        reveal_row.addWidget(self.btn_done)
+        reveal_row.addStretch(1)
+        iv.addLayout(reveal_row)
         iv.addSpacing(10)
         iv.addWidget(self.stats)
         iv.addSpacing(14)
@@ -486,6 +510,7 @@ class HomeWindow(QMainWindow):
 
     def shutdown(self) -> None:
         """앱을 닫을 때: 돌고 있는 작업이 있으면 취소하고 끝날 때까지 기다림."""
+        self.sizes.shutdown()                       # 폴더 용량 재기 멈춤 (안 그러면 창을 닫아도 안 꺼짐)
         if self.job is not None:
             self.job.cancel()
             self.job.wait()
@@ -511,6 +536,9 @@ class HomeWindow(QMainWindow):
         busy = self.job is not None
         self.btn_import.setEnabled(not busy)
         self.btn_reveal.setEnabled(f is not None and f.is_dir())
+        self.btn_done.setEnabled(f is not None)
+        if f is not None:
+            self.btn_done.setText(tr("셀렉 완료 표시 해제") if self.is_done(f) else tr("⚑ 셀렉 완료로 표시"))
         if f is None:
             for b in self._action_buttons():
                 b.setEnabled(False)
@@ -544,9 +572,16 @@ class HomeWindow(QMainWindow):
             free = human(shutil.disk_usage(f).free)
         except OSError:
             free = "?"
-        rows.append(row(tr("용량"), (human(size) if size is not None else "…")
-                        + f"<span style='color:{theme.DIM}'> &nbsp;·&nbsp; " + tr("디스크 여유 {free}", free=free)
-                        + "</span>"))
+        if size is None:
+            size_txt = "…"
+        else:
+            size_txt = human_size(size)
+            if self.is_done(str(f)):
+                size_txt = f"<span style='color:{theme.PASS}'>⚑ " + tr("셀렉 완료") + "</span> &nbsp;" + size_txt
+            elif size.pending < size.total:
+                size_txt += f"<span style='color:{theme.DIM}'> &nbsp;(" + tr("셀렉할 것 {s}", s=human(size.pending)) + ")</span>"
+        rows.append(row(tr("용량"), size_txt + f"<span style='color:{theme.DIM}'> &nbsp;·&nbsp; "
+                        + tr("디스크 여유 {free}", free=free) + "</span>"))
         if s.has_db:
             done = s.total - s.undecided
             pct = round(done / s.total * 100) if s.total else 0
@@ -795,7 +830,7 @@ class HomeWindow(QMainWindow):
                                                  cancelled=cancelled)
             return (tr("휴지통으로 {n}개 ({gb:.1f}GB)", n=moved, gb=plan.trash_bytes / 1e9)
                     + (tr(", 확인 필요 {n}건: {p}", n=len(problems), p=problems[0]) if problems else ""))
-        self._run(tr("셀렉 마무리"), work)
+        self._run(tr("셀렉 마무리"), work, lambda: self.toggle_done(folder, True))
 
     def open_in_finder(self, folder) -> None:
         """Finder(Mac) / 탐색기(Windows)로 그 폴더 열기."""
@@ -809,7 +844,30 @@ class HomeWindow(QMainWindow):
         menu = QMenu(self)
         menu.addAction(tr("탐색기에서 열기") if sys.platform == "win32" else tr("Finder에서 열기"),
                        lambda: self.open_in_finder(path))
+        menu.addAction(tr("셀렉 완료 표시 해제") if self.is_done(path) else tr("⚑ 셀렉 완료로 표시"),
+                       lambda: self.toggle_done(path))
         menu.exec(self.columns.viewport().mapToGlobal(pos))
+
+    # ---------- 셀렉 완료 표시 ----------
+
+    def is_done(self, path) -> bool:
+        return str(path) in self.config.done_folders
+
+    def toggle_done(self, path, value: bool | None = None) -> None:
+        """⚑ 셀렉 완료: 크기 옆에 깃발, 남은 용량 색 계산에서 빠짐. 마무리하면 자동으로 켜짐."""
+        path = str(path)
+        on = (not self.is_done(path)) if value is None else value
+        if on and path not in self.config.done_folders:
+            self.config.done_folders.append(path)
+        elif not on and path in self.config.done_folders:
+            self.config.done_folders.remove(path)
+        else:
+            return
+        self.config.save()
+        self.sizes.forget(path)
+        self.mark.forget(path)
+        self.columns.viewport().update()
+        self.refresh_panel()
 
     def _language_changed(self) -> None:
         self.config.language = self.lang.currentData()
