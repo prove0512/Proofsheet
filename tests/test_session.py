@@ -158,3 +158,13 @@ def test_reference_for_single_is_nearest_pass(ses):
     ses.mark(PICK)                                 # 2 Pass
     ses.move(3)
     assert ses.current.stem == "DSC_0005" and ses.reference().stem == "DSC_0002"
+
+
+def test_toggle_group_tag(ses):
+    ses.add_tag("a")                               # 1장만 이미 있음
+    added, n = ses.toggle_group_tag("a")
+    assert added and n == 3 and all("a" in p.tags for p in ses.burst.photos)
+    added, n = ses.toggle_group_tag("a")
+    assert not added and n == 4 and not any("a" in p.tags for p in ses.burst.photos)
+    ses.undo()
+    assert all("a" in p.tags for p in ses.burst.photos)

@@ -207,6 +207,17 @@ class Session:
             self.lib.add_tag(photos, tag)
         return len(photos)
 
+    def toggle_group_tag(self, tag: str) -> tuple[bool, int]:
+        """그룹 전체에: 모두 갖고 있으면 모두에서 떼고, 아니면 없는 사진에만 붙인다. (붙였는지, 바뀐 장수)"""
+        b = self.burst
+        if b is None:
+            return False, 0
+        if all(tag in p.tags for p in b.photos):
+            self._push([Change("tag_remove", p, tag) for p in b.photos])
+            self.lib.remove_tag(list(b.photos), tag)
+            return False, len(b.photos)
+        return True, self.add_tag(tag, photos=list(b.photos))
+
     def toggle_tag(self, tag: str) -> bool:
         """현재 사진에 태그가 있으면 떼고 없으면 붙인다. 붙였으면 True."""
         p = self.current

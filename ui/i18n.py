@@ -202,4 +202,8 @@ EN: dict[str, str] = {
     "별점·태그 {n}장을 사진 파일에 썼어요 — 라이트룸에서 보여요": "Wrote ratings and tags of {n} photos into the files — Lightroom can see them",
     "용량": "Size", "디스크 여유 {free}": "{free} free on disk",
     "폴더 기준": "vs. folder",
+    "#{name} 그룹에서 뗌 ({n}장)": "#{name} removed from burst ({n})",
+    "이어서 셀렉 · {name}": "Resuming at {name}",
+    "⇧숫자 이 사진   {alt}숫자 그룹 전체   Enter 새 태그   {alt}Enter 빠른 태그로 등록":
+        "⇧+number this photo   {alt}number whole burst   Enter new tag   {alt}Enter save as quick tag",
 }

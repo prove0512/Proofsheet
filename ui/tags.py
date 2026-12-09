@@ -55,7 +55,7 @@ class QuickTagBar(QWidget):
             b.customContextMenuRequested.connect(lambda _pos, n=name, btn=b: self._menu(n, btn))
             self._layout.addWidget(b)
             self._buttons[name] = b
-        hint = tr("⇧숫자 붙이기·떼기   Enter 새 태그   {alt}Enter 빠른 태그로 등록")
+        hint = tr("⇧숫자 이 사진   {alt}숫자 그룹 전체   Enter 새 태그   {alt}Enter 빠른 태그로 등록")
         if not names:
             hint = tr("Enter로 태그를 입력하고 {alt}Enter로 등록하면 여기에 생겨요")
         self._layout.addStretch()

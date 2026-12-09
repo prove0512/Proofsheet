@@ -43,6 +43,7 @@ DEFAULT_BINDINGS: dict[str, list[str]] = {
     "scope_waveform": ["T"],
     **{f"rate_{n}": [str(n)] for n in range(0, 6)},
     **{f"quick_tag_{n}": [f"Shift+{n}"] for n in range(1, 10)},
+    **{f"group_tag_{n}": [f"Alt+{n}"] for n in range(1, 10)},     # ⌥숫자: 그룹 전체에
 }
 
 # macOS 가상 키코드 (물리 위치, ANSI 배열) → 키 이름

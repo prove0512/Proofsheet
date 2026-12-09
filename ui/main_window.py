@@ -57,7 +57,7 @@ F  Pass &nbsp;·&nbsp; R  Fail &nbsp;·&nbsp; C  미정 &nbsp;·&nbsp; G  그룹
 W  A/B 비교 (왼쪽에 마지막 Pass 사진, 확대·이동 같이) &nbsp;·&nbsp; S  AF 지점 100% 확대<br>
 1–5  별점 (같은 숫자 다시 누르면 해제) &nbsp;·&nbsp; 0  별점 지우기<br>
 Space  화면 맞춤 ↔ 100% (마우스 위치) &nbsp;·&nbsp; Q / E  축소·확대<br>
-Tab  그룹 그리드 &nbsp;·&nbsp; B  빠른 태그 바 &nbsp;·&nbsp; Enter  태그 입력 &nbsp;·&nbsp; Shift+1–9  빠른 태그<br>
+Tab  그룹 그리드 &nbsp;·&nbsp; B  빠른 태그 바 &nbsp;·&nbsp; Enter  태그 입력 (⇧Enter 그룹 전체) &nbsp;·&nbsp; ⇧1–9  빠른 태그 &nbsp;·&nbsp; ⌥1–9  그룹 전체에 빠른 태그<br>
 ` (숫자 1 왼쪽)  Pass/Fail 후 자동으로 다음 사진 (그룹 끝에서는 멈춤)<br>
 X  히스토그램 &nbsp;·&nbsp; ⇧X  클리핑 표시 &nbsp;·&nbsp; V  벡터스코프 &nbsp;·&nbsp; T  웨이브폼<br>
 Y  메타데이터 패널 &nbsp;·&nbsp; Z  되돌리기 &nbsp;·&nbsp; ⌘C  JPEG 복사 &nbsp;·&nbsp; I  키·설정 &nbsp;·&nbsp; H  이 도움말<br><br>
@@ -72,7 +72,7 @@ F  Pass &nbsp;·&nbsp; R  Fail &nbsp;·&nbsp; C  Undecided &nbsp;·&nbsp; G  und
 W  A/B compare (last Pass on the left, zoom and pan linked) &nbsp;·&nbsp; S  zoom 100% at AF point<br>
 1–5  rating (same number again clears) &nbsp;·&nbsp; 0  clear rating<br>
 Space  fit ↔ 100% (at mouse) &nbsp;·&nbsp; Q / E  zoom out·in<br>
-Tab  burst grid &nbsp;·&nbsp; B  quick tag bar &nbsp;·&nbsp; Enter  add tag &nbsp;·&nbsp; Shift+1–9  quick tags<br>
+Tab  burst grid &nbsp;·&nbsp; B  quick tag bar &nbsp;·&nbsp; Enter  add tag (⇧Enter whole burst) &nbsp;·&nbsp; ⇧1–9  quick tags &nbsp;·&nbsp; Alt+1–9  quick tag on whole burst<br>
 ` (left of 1)  auto-advance after Pass/Fail (stops at the end of a burst)<br>
 X  histogram &nbsp;·&nbsp; ⇧X  clipping &nbsp;·&nbsp; V  vectorscope &nbsp;·&nbsp; T  waveform<br>
 Y  metadata panel &nbsp;·&nbsp; Z  undo &nbsp;·&nbsp; Ctrl/⌘C  copy JPEG &nbsp;·&nbsp; I  keys·settings &nbsp;·&nbsp; H  this help<br><br>
@@ -334,6 +334,15 @@ class MainWindow(QMainWindow):
         self.tagbar.set_tags(self.config.quick_tags)
         self.tagbar.setVisible(self.config.show_tagbar)
         self._update_advance_btn()
+        last = session.lib.db.get_setting("last_photo")
+        if last and session.photos:
+            for i, ph in enumerate(session.photos):
+                if ph.base == last:
+                    session.go(i)
+                    if i:
+                        QTimer.singleShot(600, lambda st=ph.stem: self._flash(tr("이어서 셀렉 · {name}", name=st)))
+                    break
+        self._save_pos_timer = QTimer(self, singleShot=True, interval=2000, timeout=self._save_position)
         self.strip.set_photos(session.photos, [session._group_of[i] for i in range(len(session.photos))])
         self.overview.set_photos(session.photos, [session._group_of[i] for i in range(len(session.photos))])
         self.overview.jump.connect(self._overview_jump)
@@ -396,6 +405,15 @@ class MainWindow(QMainWindow):
             self._flash(tr("나머지 {n}장 Fail → 다음 그룹", n=n) if n else tr("다음 그룹"))
         elif action.startswith("rate_"):
             s.rate(int(action[-1]))
+        elif action.startswith("group_tag_"):
+            n = int(action.rsplit("_", 1)[1])
+            if n <= len(self.config.quick_tags):
+                name = self.config.quick_tags[n - 1]
+                added, k = self.session.toggle_group_tag(name)
+                self._flash(tr("#{name} → 그룹 {n}장", name=name, n=k) if added
+                            else tr("#{name} 그룹에서 뗌 ({n}장)", name=name, n=k))
+                self.refresh()
+            return
         elif action.startswith("quick_tag_"):
             n = int(action[-1])
             if n <= len(self.config.quick_tags):
@@ -751,6 +769,14 @@ class MainWindow(QMainWindow):
         if self.mark_flash.isVisible():
             self.mark_flash.setGeometry(self.viewer.rect())
 
+    def _save_position(self) -> None:
+        """보고 있던 사진을 DB에 (다음에 열면 여기서 이어서)."""
+        p = self.session.current
+        db = self.session.lib.db
+        if p is not None and db.get_setting("last_photo") != p.base:
+            db.set_setting("last_photo", p.base)
+            db.commit()
+
     def _overview_jump(self, i: int) -> None:
         if i != self.session.pos:
             self.session.go(i)
@@ -770,6 +796,8 @@ class MainWindow(QMainWindow):
 
     def _update_status(self) -> None:
         self._update_overview()
+        if hasattr(self, "_save_pos_timer"):
+            self._save_pos_timer.start()
         s = self.session
         p = s.current
         d = describe(p.meta)
@@ -1160,6 +1188,8 @@ class MainWindow(QMainWindow):
         self._shut = True
         QApplication.instance().removeEventFilter(self)
         self._sync_timer.stop()
+        self._save_pos_timer.stop()
+        self._save_position()
         self.worker.stop()
         self.focus.stop()
         self.meta_writer.close()

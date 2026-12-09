@@ -74,6 +74,9 @@ class PhotoListModel(QAbstractListModel):
             text += f"   ✓{picks}"
         if fails:
             text += f"  ✗{fails}"
+        common = set.intersection(*(set(p.tags) for p in ps)) if ps else set()
+        if common:
+            text += "   " + " ".join(f"#{t}" for t in sorted(common))
         return text
 
     def rowCount(self, parent=QModelIndex()) -> int:
