@@ -1,6 +1,6 @@
-"""필름스트립 아래 한 줄짜리 전체 지도 (= 스크롤바 + 진행 막대).
+"""필름스트립 아래 한 줄짜리 진행 막대 + 스크롤바.
 
-- 사진 한 장 = 한 칸. Pass 초록, Fail 빨강, 미정 회색. 연사 그룹 경계엔 아주 옅은 틈.
+- 막대: 왼쪽부터 Pass(초록) · Fail(빨강) · 미정(회색)이 장수 비율대로 쌓인다. 넓으면 장수도 적힘.
 - 지금 필름스트립에 보이는 범위는 밝은 테두리 상자 (스크롤바 손잡이 역할).
 - 지금 사진은 흰 세로선.
 - 누르거나 끌면 그 사진으로 이동, 휠은 필름스트립을 굴린다.
@@ -20,7 +20,7 @@ class OverviewBar(QWidget):
     jump = Signal(int)                 # 이 번호의 사진으로
     wheel = Signal(int)                # 필름스트립 굴리기 (+1 오른쪽 / -1 왼쪽)
 
-    HEIGHT = 16
+    HEIGHT = 18
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -54,14 +54,26 @@ class OverviewBar(QWidget):
         n = len(self.photos)
         if not n:
             return
-        top, h = 4, self.height() - 8
-        prev_g = None
-        for i, ph in enumerate(self.photos):
-            x0, x1 = self._x(i), self._x(i + 1)
-            gap = 0.6 if (self.groups and self.groups[i] != prev_g and x1 - x0 > 2) else 0.0
-            prev_g = self.groups[i] if self.groups else None
-            p.fillRect(QRectF(x0 + gap, top, max(x1 - x0 - gap, 0.7), h),
-                       self._colors.get(ph.state, self._undecided))
+        top, h = 3, self.height() - 6
+        counts = [sum(1 for ph in self.photos if ph.state == st) for st in (PICK, REJECT)]
+        counts.append(n - sum(counts))
+        colors = [self._colors[PICK], self._colors[REJECT], self._undecided]
+        marks = ["✓", "✗", "·"]
+        f = p.font()
+        f.setPointSizeF(max(7.0, f.pointSizeF() * 0.8))
+        p.setFont(f)
+        x = self._x(0)
+        for c, color, mark in zip(counts, colors, marks):
+            if not c:
+                continue
+            w = self._x(c) - self._x(0)
+            r = QRectF(x, top, w, h)
+            p.fillRect(r, color)
+            label = f"{mark} {c}"
+            if p.fontMetrics().horizontalAdvance(label) + 10 < w:
+                p.setPen(QColor(20, 20, 20) if color is not self._undecided else theme.qcolor(theme.DIM))
+                p.drawText(r, Qt.AlignCenter, label)
+            x += w
         # 필름스트립에 보이는 범위 (스크롤바 손잡이)
         a, b = self.visible
         if b >= a:
