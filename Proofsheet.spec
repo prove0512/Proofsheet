@@ -20,7 +20,7 @@ if sys.platform == "darwin":
     bundle_identifier="local.proofsheet",
     icon="assets/icon.icns",
     info_plist={
-        "CFBundleShortVersionString": "0.5",
+        "CFBundleShortVersionString": "0.6",
         "NSHighResolutionCapable": True,
         # 앱 아이콘에 폴더를 끌어다 놓으면 열리도록
         "CFBundleDocumentTypes": [{
