@@ -148,3 +148,13 @@ def test_reference_and_next_undecided(ses):
     ses.mark(REJECT)
     ses.next_undecided()
     assert ses.current.stem == "DSC_0002"
+
+
+def test_reference_for_single_is_nearest_pass(ses):
+    ses.auto_advance = False
+    ses.move_group(1)                              # 단독 사진(5)
+    assert ses.reference() is None                 # Pass가 하나도 없으면 비교 못 함
+    ses.move(-3)
+    ses.mark(PICK)                                 # 2 Pass
+    ses.move(3)
+    assert ses.current.stem == "DSC_0005" and ses.reference().stem == "DSC_0002"

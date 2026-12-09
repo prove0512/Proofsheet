@@ -172,7 +172,7 @@ EN: dict[str, str] = {
     # ---- 셀렉 화면 (추가) ----
     "↺ 그룹 처음으로": "↺ Back to first in burst", "↻ 그룹 끝으로": "↻ To last in burst",
     "그룹 끝 — G로 마무리": "End of burst — press G to finish",
-    "비교는 연사 그룹 안에서만 돼요": "Compare works inside a burst",
+    "비교할 Pass 사진이 아직 없어요": "No Pass photo to compare with yet",
     "기준": "Reference", "AF 위치 정보가 없어 가운데를 확대해요": "No AF position recorded — zooming to the center",
     "복사하지 못했어요": "Couldn't copy",
     "클립보드에 복사 ({w}×{h})": "Copied to clipboard ({w}×{h})",
@@ -201,4 +201,5 @@ EN: dict[str, str] = {
     "예전 별점·태그 {n}장을 사진 파일에 쓰는 중…": "Writing earlier ratings and tags of {n} photos into the files…",
     "별점·태그 {n}장을 사진 파일에 썼어요 — 라이트룸에서 보여요": "Wrote ratings and tags of {n} photos into the files — Lightroom can see them",
     "용량": "Size", "디스크 여유 {free}": "{free} free on disk",
+    "폴더 기준": "vs. folder",
 }

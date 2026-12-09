@@ -125,8 +125,13 @@ class Session:
     def reference(self) -> Photo | None:
         """A/B 비교의 왼쪽 사진: 이 그룹에서 마지막으로 Pass 준 사진 → 다른 Pass 사진 → 그룹 첫 장."""
         b = self.burst
-        if b is None or len(b.photos) < 2:
+        if b is None:
             return None
+        if len(b.photos) < 2:                       # 단독 사진: 앞쪽에서 가장 가까운 Pass (없으면 뒤쪽)
+            before = [p for p in self.photos[:self.pos] if p.state == PICK]
+            if before:
+                return before[-1]
+            return next((p for p in self.photos[self.pos + 1:] if p.state == PICK), None)
         last = self._last_pick.get(self.group_index)
         if last is not None and last.state == PICK and last is not self.current:
             return last

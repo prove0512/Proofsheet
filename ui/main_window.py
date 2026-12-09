@@ -40,6 +40,7 @@ from ui.viewer import ImageView
 from ui.focus import FocusWorker
 from ui.sounds import Sounds
 from ui.metawriter import MetaWriter
+from ui.overview import OverviewBar
 from core.focus import af_raw_box, oriented_point
 
 # 꾹 누르고 있어도 반복되면 안 되는 동작 (실수로 여러 장 셀렉 방지)
@@ -225,6 +226,8 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.state_bar)
         lay.addWidget(self.stack, 1)
         lay.addWidget(self.strip)
+        self.overview = OverviewBar()                 # 전체 지도: Pass/Fail 분포 + 보이는 범위 + 지금 위치
+        lay.addWidget(self.overview)
         self.setCentralWidget(central)
 
         # 스코프 패널: 창 가장자리 아무 데나 붙이거나, 제목을 끌어서 떼어 띄울 수 있음
@@ -298,6 +301,7 @@ class MainWindow(QMainWindow):
         self.focus = FocusWorker(self)
         self.focus.done.connect(self._sharp_done)
         self.focus.start()
+        QTimer.singleShot(1500, self._queue_folder_sharpness)
         self.strip.clicked_photo.connect(self._jump_to)
         self.grid.clicked_photo.connect(self._jump_to)
         self.tagbar.toggled.connect(self._toggle_tag)
@@ -319,6 +323,10 @@ class MainWindow(QMainWindow):
         self.tagbar.setVisible(self.config.show_tagbar)
         self._update_advance_btn()
         self.strip.set_photos(session.photos, [session._group_of[i] for i in range(len(session.photos))])
+        self.overview.set_photos(session.photos, [session._group_of[i] for i in range(len(session.photos))])
+        self.overview.jump.connect(self._overview_jump)
+        self.overview.wheel.connect(self._overview_wheel)
+        self.strip.horizontalScrollBar().valueChanged.connect(lambda _v: self._update_overview())
         self.refresh()
 
     # ---------- 키 입력: 앱 전체에서 가로채서 동작으로 ----------
@@ -485,8 +493,11 @@ class MainWindow(QMainWindow):
         return full or p.jpeg or small
 
     def _proxy_ready(self, i: int, kind: str) -> None:
-        if kind == FULL and i not in self.sharp and i in self.session.group_range():
-            self._queue_sharpness()
+        if kind == FULL and i not in self.sharp:
+            if i in self.session.group_range():
+                self._queue_sharpness()
+            else:
+                self._queue_sharpness(only=i)               # 단독 사진 기준값을 위해 폴더 전체도 천천히
         self.strip.viewport().update()
         self.grid.viewport().update()
         if i == self.session.pos:
@@ -501,8 +512,6 @@ class MainWindow(QMainWindow):
             self.viewer.set_image(None, message=tr("사진이 없어요"))
             return
         group_changed = s.group_index != self._shown_group
-        if group_changed and self._compare:
-            self._set_compare(False, refresh=False)
         self.worker.set_focus(s.pos)
 
         # 큰 사진
@@ -712,7 +721,25 @@ class MainWindow(QMainWindow):
         if self.mark_flash.isVisible():
             self.mark_flash.setGeometry(self.viewer.rect())
 
+    def _overview_jump(self, i: int) -> None:
+        if i != self.session.pos:
+            self.session.go(i)
+            self.refresh()
+
+    def _overview_wheel(self, step: int) -> None:
+        bar = self.strip.horizontalScrollBar()
+        bar.setValue(bar.value() + step * max(60, self.strip.viewport().width() // 3))
+
+    def _update_overview(self) -> None:
+        vp = self.strip.viewport()
+        first = self.strip.indexAt(QPoint(2, vp.height() // 2))
+        last = self.strip.indexAt(QPoint(vp.width() - 3, vp.height() // 2))
+        a = first.row() if first.isValid() else 0
+        b = last.row() if last.isValid() else len(self.session.photos) - 1
+        self.overview.set_position(self.session.pos, a, b)
+
     def _update_status(self) -> None:
+        self._update_overview()
         s = self.session
         p = s.current
         d = describe(p.meta)
@@ -768,7 +795,7 @@ class MainWindow(QMainWindow):
 
     def _set_compare(self, on: bool, refresh: bool = True) -> None:
         if on and self.session.reference() is None:
-            self._flash(tr("비교는 연사 그룹 안에서만 돼요"))
+            self._flash(tr("비교할 Pass 사진이 아직 없어요"))
             on = False
         self._compare = on
         self.ref_viewer.setVisible(on)
@@ -798,14 +825,8 @@ class MainWindow(QMainWindow):
         state = {PICK: f"<span style='color:{theme.PASS}'>✓</span>",
                  REJECT: f"<span style='color:{theme.FAIL}'>✗</span>"}.get(ref.state, "")
         stars = f" &nbsp;<span style='color:{theme.ACCENT}'>{'★' * ref.rating}</span>" if ref.rating else ""
-        rel = self._rel_sharp(ref)
-        sharp = ""
-        if rel is not None:
-            filled = round(rel * 10)
-            sharp = (f" &nbsp;<span style='color:{theme.DIM};font-size:13px'>{tr('선명도')}</span> "
-                     f"<span style='color:{theme.red_to_green(rel)};font-size:12px'>{'▮' * filled}</span>"
-                     f"<span style='color:{theme.FAINT};font-size:12px'>{'▯' * (10 - filled)}</span>"
-                     f"<span style='color:{theme.red_to_green(rel)};font-size:13px'> {rel * 100:.0f}%</span>")
+        r = self._rel_sharp_i(self._photo_index(ref))
+        sharp = self._sharp_html(*r) if r else ""
         self.ref_label.setText(f"<span style='color:{theme.DIM}'>{tr('기준')}</span> &nbsp;{ref.stem} {state}{stars}{sharp}")
         self.ref_label.adjustSize()
         self._sync_ref()
@@ -906,20 +927,29 @@ class MainWindow(QMainWindow):
 
     # ---------- 선명도 ----------
 
-    def _queue_sharpness(self) -> None:
+    def _queue_sharpness(self, only: int | None = None) -> None:
+        """지금 그룹(단독 사진 포함)은 먼저, only 가 주어지면 그 한 장만 나중 순서로 (폴더 기준값용)."""
         s = self.session
-        if s.burst is None or len(s.burst) < 2:
-            return
-        for i in s.group_range():
+        if not hasattr(self, "_sharp_queued"):
+            self._sharp_queued: set[int] = set()
+        targets = [only] if only is not None else list(s.group_range())
+        for i in targets:
             p = s.photos[i]
-            if i in self.sharp or getattr(self, "_sharp_queued", set()).__contains__(i):
+            if i in self.sharp or i in self._sharp_queued:
                 continue
             if i in self.worker.done[FULL] or p.jpeg:       # 원본 크기 JPEG가 있어야 비교가 공정
-                self._sharp_queued = getattr(self, "_sharp_queued", set()) | {i}
-                self.focus.add(i, str(self.source(p, "full")), p.meta)
+                self._sharp_queued.add(i)
+                self.focus.add(i, str(self.source(p, "full")), p.meta, urgent=only is None)
+
+    def _queue_folder_sharpness(self) -> None:
+        for i in range(len(self.session.photos)):
+            self._queue_sharpness(only=i)
 
     def _sharp_done(self, i: int, score: float, aniso: float) -> None:
         self.sharp[i] = (score, aniso)
+        s = self.session
+        if len(s.group_range()) < 2:                       # 단독 사진: 폴더 기준값이 바뀌었을 수 있음
+            self._update_overlay()
         if self._compare:
             self._show_ref()
         self.grid.viewport().update()
@@ -927,36 +957,58 @@ class MainWindow(QMainWindow):
         if i in self.session.group_range():
             self._update_overlay()
 
-    def _rel_sharp(self, photo) -> float | None:
-        """그리드·스트립 막대용: 이 사진의 그룹 안 상대 선명도 (아직 모르면 None)."""
+    def _photo_index(self, photo) -> int | None:
         s = self.session
         if not hasattr(self, "_index_of") or len(self._index_of) != len(s.photos):
             self._index_of = {id(p): i for i, p in enumerate(s.photos)}
-        i = self._index_of.get(id(photo))
-        if i is None or i not in self.sharp:
+        return self._index_of.get(id(photo))
+
+    def _folder_baseline(self, i: int) -> float | None:
+        """단독 사진용 기준: 이 폴더에서 같은 방식(AF 점/전체)으로 잰 사진들의 상위 10% 값."""
+        from core.focus import uses_af_point
+        mode = uses_af_point(self.session.photos[i].meta)
+        vals = sorted(v[0] for j, v in self.sharp.items() if uses_af_point(self.session.photos[j].meta) == mode)
+        if len(vals) < 4:                         # 너무 적으면 기준으로 못 씀
+            return None
+        return vals[min(len(vals) - 1, int(len(vals) * 0.9))]
+
+    def _rel_sharp_i(self, i: int) -> tuple[float, bool] | None:
+        """(상대 선명도 0~1, 폴더 기준인지). 연사면 그룹에서 가장 선명한 컷 대비, 단독이면 폴더 기준."""
+        s = self.session
+        if i not in self.sharp:
             return None
         rng = s.group_range(s._group_of[i])
-        done = [self.sharp[j][0] for j in rng if j in self.sharp]
-        if len(done) < 2:
+        if len(rng) >= 2:
+            done = [self.sharp[j][0] for j in rng if j in self.sharp]
+            if len(done) < 2:
+                return None
+            return min(1.0, self.sharp[i][0] / max(max(done), 1e-9)), False
+        base = self._folder_baseline(i)
+        if base is None:
             return None
-        return min(1.0, self.sharp[i][0] / max(max(done), 1e-9))
+        return min(1.0, self.sharp[i][0] / max(base, 1e-9)), True
 
-    def _sharp_text(self) -> str:
-        """연사 안에서 가장 선명한 컷 대비 선명도: 빨강→초록 막대 + %."""
-        s = self.session
-        rng = s.group_range()
-        done = [self.sharp[i][0] for i in rng if i in self.sharp]
-        if len(rng) < 2 or len(done) < 2 or s.pos not in self.sharp:
-            return ""
-        rel = min(1.0, self.sharp[s.pos][0] / max(max(done), 1e-9))
+    def _rel_sharp(self, photo) -> float | None:
+        """그리드·스트립 막대용."""
+        i = self._photo_index(photo)
+        r = self._rel_sharp_i(i) if i is not None else None
+        return r[0] if r else None
+
+    def _sharp_html(self, rel: float, folder: bool) -> str:
         color = theme.red_to_green(rel)
         filled = round(rel * 10)
         bar = (f"<span style='color:{color}'>{'▮' * filled}</span>"
                f"<span style='color:{theme.FAINT}'>{'▯' * (10 - filled)}</span>")
-        best = " ◆" if rel >= 0.995 else ""
+        best = " ◆" if rel >= 0.995 and not folder else ""
+        note = f"<span style='color:{theme.FAINT};font-size:11px'> {tr('폴더 기준')}</span>" if folder else ""
         return (f" &nbsp;<span style='color:{theme.DIM};font-size:13px'>{tr('선명도')}</span> "
                 f"<span style='font-size:12px'>{bar}</span>"
-                f"<span style='color:{color};font-size:13px'> {rel * 100:.0f}%{best}</span>")
+                f"<span style='color:{color};font-size:13px'> {rel * 100:.0f}%{best}</span>{note}")
+
+    def _sharp_text(self) -> str:
+        """연사: 그룹에서 가장 선명한 컷 대비 / 단독: 폴더의 선명한 사진들 대비."""
+        r = self._rel_sharp_i(self.session.pos)
+        return self._sharp_html(*r) if r else ""
 
     # ---------- 키 가이드 + 상태 (I) ----------
 

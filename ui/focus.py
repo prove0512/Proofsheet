@@ -48,16 +48,19 @@ class FocusWorker(QThread):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._q: queue.Queue = queue.Queue()
+        self._q: queue.PriorityQueue = queue.PriorityQueue()
+        self._seq = 0
         self._stop = False
 
-    def add(self, index: int, path: str, meta: dict) -> None:
-        self._q.put((index, path, meta))
+    def add(self, index: int, path: str, meta: dict, urgent: bool = True) -> None:
+        """urgent: 지금 보는 그룹 (먼저). 아니면 폴더 기준값용으로 남는 시간에."""
+        self._seq += 1
+        self._q.put((0 if urgent else 1, self._seq, index, path, meta))
 
     def run(self) -> None:
         while not self._stop:
             try:
-                index, path, meta = self._q.get(timeout=0.2)
+                _prio, _seq, index, path, meta = self._q.get(timeout=0.2)
             except queue.Empty:
                 continue
             try:
