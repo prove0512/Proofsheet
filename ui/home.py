@@ -19,11 +19,12 @@ from ui.sizes import SizeCache, human
 
 import shutil
 import sys
+import unicodedata
 from pathlib import Path
 
 from PySide6.QtCore import QUrl, QDir, QFileInfo, QModelIndex, QSize, Qt, Signal
 from PySide6.QtGui import QDesktopServices, QIcon, QImageReader, QPainter, QPixmap
-from PySide6.QtWidgets import (QComboBox, QAbstractItemView, QAbstractSpinBox, QCheckBox, QColumnView, QDialog, QDoubleSpinBox, QFileDialog,
+from PySide6.QtWidgets import (QMenu, QComboBox, QAbstractItemView, QAbstractSpinBox, QCheckBox, QColumnView, QDialog, QDoubleSpinBox, QFileDialog,
                                QFileIconProvider, QFileSystemModel, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton,
                                QSizePolicy, QSplitter, QStyledItemDelegate, QVBoxLayout, QWidget)
@@ -200,6 +201,8 @@ class HomeWindow(QMainWindow):
         self.fs = QFileSystemModel(self)
         self.fs.setFilter(QDir.AllDirs | QDir.NoDotAndDotDot)
         self.columns = _Columns()
+        self.columns.setContextMenuPolicy(Qt.CustomContextMenu)      # 우클릭: Finder에서 열기
+        self.columns.customContextMenuRequested.connect(self._column_menu)
         self.columns.setModel(self.fs)
         self.columns.setColumnWidths([220] * 24)
         self.columns.setResizeGripsVisible(False)
@@ -264,6 +267,10 @@ class HomeWindow(QMainWindow):
         iv.addSpacing(12)
         iv.addWidget(self.title)
         iv.addWidget(self.path)
+        self.btn_reveal = QPushButton(tr("탐색기에서 열기") if sys.platform == "win32" else tr("Finder에서 열기"))
+        self.btn_reveal.setObjectName("row")
+        self.btn_reveal.clicked.connect(lambda: self.folder and self.open_in_finder(self.folder))
+        iv.addWidget(self.btn_reveal, 0, Qt.AlignLeft)
         iv.addSpacing(10)
         iv.addWidget(self.stats)
         iv.addSpacing(14)
@@ -414,6 +421,12 @@ class HomeWindow(QMainWindow):
             self._show_place(self.places.item(0).data(Qt.UserRole))
         folder = self.config.browser_folder
         if folder and Path(folder).is_dir():
+            root_now = self.config.browser_root or ""
+            if not Path(folder).is_relative_to(root_now or "/"):     # 고른 폴더가 지금 위치 밖이면 위치부터 맞춤
+                p = Path(folder)
+                place = next((str(pl) for _n, pl in _places() if p.is_relative_to(pl) and pl != Path.home()),
+                             str(Path.home()) if p.is_relative_to(Path.home()) else str(p.parent))
+                self._show_place(place)
             self.select_folder(folder)
             self._pending_reveal = folder          # 컬럼이 다 읽히면 그 폴더까지 펼쳐서 보여줌
             self._reveal(folder)
@@ -421,6 +434,11 @@ class HomeWindow(QMainWindow):
     def _reveal(self, folder: str) -> None:
         """컬럼 보기에서 위치(루트)부터 folder 까지 한 단계씩 열어서 보여줌."""
         idx = self.fs.index(folder)
+        if not idx.isValid():                       # Mac은 한글 이름을 자모로 나눠 저장(NFD)하기도 함
+            for form in ("NFD", "NFC"):
+                idx = self.fs.index(unicodedata.normalize(form, folder))
+                if idx.isValid():
+                    break
         if not idx.isValid():
             return
         chain = []
@@ -463,6 +481,7 @@ class HomeWindow(QMainWindow):
         f = self.folder
         busy = self.job is not None
         self.btn_import.setEnabled(not busy)
+        self.btn_reveal.setEnabled(f is not None and f.is_dir())
         if f is None:
             for b in self._action_buttons():
                 b.setEnabled(False)
@@ -685,21 +704,16 @@ class HomeWindow(QMainWindow):
                 summary[dest] = summary.get(dest, 0) + 1
         text = "\n".join(f"  {k:<14} {v}" for k, v in sorted(summary.items()))
         title = tr("정리 되돌리기") if flatten else tr("결과 정리")
-        box = QMessageBox(QMessageBox.Question, title, tr("파일 {n}개를 옮길까요?", n=len(moves)) + f"\n\n{text}\n\n"
-                          + tr("같은 폴더 안에서 이동만 하고, 지우거나 덮어쓰지 않아요."),
-                          QMessageBox.Yes | QMessageBox.No, self)
-        reveal = self._reveal_checkbox()
-        box.setCheckBox(reveal)
-        if box.exec() != QMessageBox.Yes:
+        if QMessageBox.question(self, title, tr("파일 {n}개를 옮길까요?", n=len(moves)) + f"\n\n{text}\n\n"
+                                + tr("같은 폴더 안에서 이동만 하고, 지우거나 덮어쓰지 않아요.")) != QMessageBox.Yes:
             return
         folder = self.folder
-        after = self._after_reveal(reveal, folder)
 
         def work(progress, cancelled):
             with Library(folder) as lib:
                 done, skipped = apply_moves(lib, plan_moves(lib, flatten=flatten))
             return tr("옮김 {n}개", n=len(done)) + (tr(", 건너뜀 {n}개", n=len(skipped)) if skipped else "")
-        self._run(title, work, after)
+        self._run(title, work)
 
     def run_finalize(self) -> None:
         """Pass는 RAW 보관, Fail은 삭제, 미정은 JPEG만 보관 — 확인을 받고 휴지통으로."""
@@ -737,9 +751,6 @@ class HomeWindow(QMainWindow):
             box.setText(text)
             state["plan"] = plan
         check.toggled.connect(update)
-        reveal = self._reveal_checkbox()                   # 체크박스 자리는 하나라 아래 줄에 직접 끼움
-        grid = box.layout()
-        grid.addWidget(reveal, grid.rowCount(), 0, 1, grid.columnCount())
         update()
         box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
         box.button(QMessageBox.Ok).setText(tr("휴지통으로 보내기"))
@@ -747,7 +758,6 @@ class HomeWindow(QMainWindow):
         if box.exec() != QMessageBox.Ok:
             return
         delete_pass_jpeg = check.isChecked()
-        after = self._after_reveal(reveal, folder)
 
         def work(progress, cancelled):
             with Library(folder) as lib:
@@ -756,24 +766,21 @@ class HomeWindow(QMainWindow):
                                                  cancelled=cancelled)
             return (tr("휴지통으로 {n}개 ({gb:.1f}GB)", n=moved, gb=plan.trash_bytes / 1e9)
                     + (tr(", 확인 필요 {n}건: {p}", n=len(problems), p=problems[0]) if problems else ""))
-        self._run(tr("셀렉 마무리"), work, after)
+        self._run(tr("셀렉 마무리"), work)
 
-    # ---------- 끝나면 Finder/탐색기로 열기 ----------
+    def open_in_finder(self, folder) -> None:
+        """Finder(Mac) / 탐색기(Windows)로 그 폴더 열기."""
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
-    def _reveal_checkbox(self) -> QCheckBox:
-        label = tr("끝나면 탐색기에서 폴더 열기") if sys.platform == "win32" else tr("끝나면 Finder에서 폴더 열기")
-        cb = QCheckBox(label)
-        cb.setChecked(self.config.open_after_finish)
-        return cb
-
-    def _after_reveal(self, cb: QCheckBox, folder: Path):
-        """체크 상태를 기억하고, 켜져 있으면 작업이 끝난 뒤 폴더를 연다."""
-        if cb.isChecked() != self.config.open_after_finish:
-            self.config.open_after_finish = cb.isChecked()
-            self.config.save()
-        if not cb.isChecked():
-            return None
-        return lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+    def _column_menu(self, pos) -> None:
+        idx = self.columns.indexAt(pos)
+        if not idx.isValid():
+            return
+        path = self.fs.filePath(idx)
+        menu = QMenu(self)
+        menu.addAction(tr("탐색기에서 열기") if sys.platform == "win32" else tr("Finder에서 열기"),
+                       lambda: self.open_in_finder(path))
+        menu.exec(self.columns.viewport().mapToGlobal(pos))
 
     def _language_changed(self) -> None:
         self.config.language = self.lang.currentData()
