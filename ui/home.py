@@ -23,7 +23,7 @@ import unicodedata
 from pathlib import Path
 
 from PySide6.QtCore import QUrl, QDir, QFileInfo, QModelIndex, QSize, Qt, Signal
-from PySide6.QtGui import QDesktopServices, QIcon, QImageReader, QPainter, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImageReader, QPainter, QPixmap
 from PySide6.QtWidgets import (QMenu, QComboBox, QAbstractItemView, QAbstractSpinBox, QCheckBox, QColumnView, QDialog, QDoubleSpinBox, QFileDialog,
                                QFileIconProvider, QFileSystemModel, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton,
@@ -71,7 +71,9 @@ class _DbMarkDelegate(QStyledItemDelegate):
     def __init__(self, fs: QFileSystemModel, sizes, parent=None):
         super().__init__(parent)
         self.fs = fs
-        self.sizes = sizes                    # 폴더 용량 (오른쪽에 흐리게)
+        self.sizes = sizes                    # 폴더 용량 (오른쪽에, 같은 폴더 안 크기 순으로 빨강→초록)
+        self._rank: dict[str, dict[str, float]] = {}   # 부모 폴더 → {자식 경로: 0(가장 큼)~1(가장 작음)}
+        sizes.ready.connect(lambda *_: self._rank.clear())
         self._known: dict[str, bool] = {}
 
     def forget(self, path: str) -> None:
@@ -89,6 +91,33 @@ class _DbMarkDelegate(QStyledItemDelegate):
         n = self.sizes.get(path)
         return "…" if n is None else human(n)
 
+    def _size_color(self, index: QModelIndex):
+        """같은 폴더 안 형제 폴더들 중 크기 순위: 가장 큰 것 빨강 → 가장 작은 것 초록."""
+        if not self.fs.isDir(index):
+            return theme.qcolor(theme.FAINT)
+        parent = index.parent()
+        key = self.fs.filePath(parent)
+        ranks = self._rank.get(key)
+        if ranks is None:
+            known = []
+            for r in range(self.fs.rowCount(parent)):
+                child = self.fs.index(r, 0, parent)
+                if self.fs.isDir(child):
+                    path = self.fs.filePath(child)
+                    n = self.sizes.get(path)
+                    if n is not None:
+                        known.append((n, path))
+            known.sort(reverse=True)
+            last = max(1, len(known) - 1)
+            ranks = {path: i / last for i, (_n, path) in enumerate(known)} if len(known) > 1 else {}
+            self._rank[key] = ranks
+        t = ranks.get(self.fs.filePath(index))
+        if t is None:
+            return theme.qcolor(theme.FAINT)
+        c = QColor(theme.red_to_green(t))
+        c.setAlpha(200)
+        return c
+
     def initStyleOption(self, option, index: QModelIndex) -> None:
         super().initStyleOption(option, index)
         # 이름이 길면 용량 글씨와 겹치지 않게 미리 줄임
@@ -102,7 +131,7 @@ class _DbMarkDelegate(QStyledItemDelegate):
         f = option.font
         f.setPointSizeF(f.pointSizeF() * 0.85)
         p.setFont(f)
-        p.setPen(theme.qcolor(theme.FAINT))
+        p.setPen(self._size_color(index))
         r = option.rect.adjusted(0, 0, -34, 0)                         # ● 와 ▸ 자리 비우기
         p.drawText(r, Qt.AlignRight | Qt.AlignVCenter, text)
         p.restore()
