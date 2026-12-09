@@ -18,8 +18,9 @@ from ui import i18n
 from ui.i18n import tr
 
 import numpy as np
-from PySide6.QtCore import QByteArray, QEvent, QObject, QPointF, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QImage, QImageReader, QKeySequence
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QPointF, Qt, QTimer, Signal
+from PySide6.QtGui import (QAction, QColor, QImage, QImageReader, QKeySequence, QLinearGradient,
+                           QPainter)
 from PySide6.QtWidgets import (QApplication, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -89,6 +90,25 @@ def _red_to_green(t: float) -> str:
     return "#57c27f"
 
 
+class _EdgeHint(QWidget):
+    """그룹의 마지막 사진일 때 사진 화면 오른쪽 끝에 옅은 회색 그라데이션 (= 여기가 끝)."""
+    WIDTH = 90
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.hide()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        g = QLinearGradient(0, 0, self.width(), 0)
+        g.setColorAt(0.0, QColor(255, 255, 255, 0))
+        g.setColorAt(1.0, QColor(255, 255, 255, 38))
+        p.fillRect(self.rect(), g)
+        p.fillRect(self.width() - 2, 0, 2, self.height(), QColor(255, 255, 255, 60))   # 끝선
+        p.end()
+
+
 def LANG() -> str:
     return i18n.LANG
 
@@ -149,6 +169,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.grid_page)
         self.state_bar = QFrame()                     # 툴바 아래 얇은 줄: 지금 사진의 Pass/Fail 색
         self.state_bar.setFixedHeight(3)
+        self.edge_hint = _EdgeHint(self.viewer)       # 그룹 마지막 사진: 오른쪽 끝 옅은 그라데이션
         self.mark_flash = QFrame(self.viewer)         # 누르는 순간만 테두리가 번쩍
         self.mark_flash.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.mark_flash.hide()
@@ -161,7 +182,7 @@ class MainWindow(QMainWindow):
         self._sizes: dict[int, tuple[int, int]] | None = None
         self.sounds = Sounds(self)
 
-        self.overlay = QLabel(self.viewer)            # 사진 왼쪽 위: 상태·별점·태그
+        self.overlay = QLabel(self.stack)             # 왼쪽 위: 상태·별점·선명도 (사진·그리드 둘 다에서 보임)
         self.overlay.setStyleSheet(f"background: rgba(24,24,24,215); color: {theme.TEXT}; border-radius: 6px; padding: 6px 11px; font-size: 15px;")
         self.zoom_label = QLabel(self.viewer)         # 오른쪽 위: 배율
         self.zoom_label.setStyleSheet(f"background: rgba(24,24,24,215); color: {theme.TEXT}; border-radius: 6px; padding: 4px 9px;")
@@ -170,15 +191,15 @@ class MainWindow(QMainWindow):
         self.info_panel.setTextFormat(Qt.RichText)
         self.info_panel.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.info_panel.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.guide = QLabel(self.viewer)              # 왼쪽 위: 키 가이드 + 켜짐/꺼짐 상태 (누르면 바뀜)
+        self.guide = QLabel(self.stack)               # 왼쪽 위: 키 가이드 + 켜짐/꺼짐 상태 (누르면 바뀜)
         self.guide.setTextFormat(Qt.RichText)
         self.guide.linkActivated.connect(self._guide_clicked)
         self.guide.setStyleSheet(f"background: rgba(24,24,24,215); color: {theme.TEXT}; border-radius: 6px; padding: 8px 12px; font-size: 12px;")
-        self.help = QLabel(HELP if LANG() == "ko" else HELP_EN, self.viewer)
+        self.help = QLabel(HELP if LANG() == "ko" else HELP_EN, self.stack)
         self.help.setStyleSheet(f"background: rgba(24,24,24,240); color: {theme.TEXT}; padding: 18px 22px;"
                                 "border-radius: 8px; font-size: 14px;")
         self.help.hide()
-        self.flash = QLabel(self.viewer)              # 잠깐 뜨는 알림
+        self.flash = QLabel(self.stack)               # 잠깐 뜨는 알림
         self.flash.setStyleSheet(f"background: rgba(30,30,30,235); color: {theme.TEXT}; padding: 9px 16px;"
                                  f"border: 1px solid {theme.ACCENT}; border-radius: 6px; font-size: 15px;")
         self.flash.hide()
@@ -272,6 +293,8 @@ class MainWindow(QMainWindow):
                 self.meta_writer.written.connect(self._xmp_synced)
             else:
                 self._xmp_synced(0)
+        self.grid.delegate.sharp = self._rel_sharp
+        self.strip.delegate.sharp = self._rel_sharp
         self.focus = FocusWorker(self)
         self.focus.done.connect(self._sharp_done)
         self.focus.start()
@@ -301,6 +324,8 @@ class MainWindow(QMainWindow):
     # ---------- 키 입력: 앱 전체에서 가로채서 동작으로 ----------
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if obj is self.stack and event.type() == QEvent.Resize:
+            QTimer.singleShot(0, self._place_overlays)
         if event.type() not in (QEvent.KeyPress, QEvent.ShortcutOverride):
             return False
         if QApplication.activeModalWidget() is not None or not self.isVisible():
@@ -400,6 +425,7 @@ class MainWindow(QMainWindow):
                 self._set_compare(False)
             self.stack.setCurrentWidget(self.view_page if self.stack.currentWidget() is self.grid_page
                                         else self.grid_page)
+            QTimer.singleShot(0, self._place_overlays)
             self._shown_group = -1
         elif action == "toggle_tagbar":
             self.config.show_tagbar = not self.config.show_tagbar
@@ -506,6 +532,8 @@ class MainWindow(QMainWindow):
 
         self.tagbar.set_current(p.tags)
         self._update_state_bar()
+        self.edge_hint.setVisible(s.at_group_end())
+        self._place_overlays()
         if self._compare:
             self._show_ref()
         self._update_overlay()
@@ -661,16 +689,24 @@ class MainWindow(QMainWindow):
         self._place_overlays()
 
     def _place_overlays(self) -> None:
-        self.overlay.move(12, 12)
+        # 사진 화면이면 (비교 중이면 오른쪽) 사진 위에, 그리드면 그리드 위에
+        area = self.viewer if self.stack.currentWidget() is self.view_page else self.grid
+        o = area.mapTo(self.stack, QPoint(0, 0))
+        w, h = area.width(), area.height()
+        self.overlay.adjustSize()
+        self.overlay.move(o.x() + 12, o.y() + 12)
         self.guide.adjustSize()
-        self.guide.move(12, 12 + self.overlay.height() + 8)
+        self.guide.move(o.x() + 12, o.y() + 12 + self.overlay.height() + 8)
+        for lab in (self.overlay, self.guide, self.help, self.flash):
+            lab.raise_()
         self.zoom_label.move(self.viewer.width() - self.zoom_label.width() - 12, 12)
+        self.edge_hint.setGeometry(self.viewer.width() - _EdgeHint.WIDTH, 0, _EdgeHint.WIDTH, self.viewer.height())
         if self.help.isVisible():
             self.help.adjustSize()
-            self.help.move((self.viewer.width() - self.help.width()) // 2,
-                           (self.viewer.height() - self.help.height()) // 2)
+            self.help.move((self.stack.width() - self.help.width()) // 2,
+                           (self.stack.height() - self.help.height()) // 2)
         if self.flash.isVisible():
-            self.flash.move((self.viewer.width() - self.flash.width()) // 2, self.viewer.height() - 70)
+            self.flash.move(o.x() + (w - self.flash.width()) // 2, o.y() + h - 70)
         if self.clip_label.isVisible():
             self.clip_label.move(self.viewer.width() - self.clip_label.width() - 12, self.viewer.height() - 44)
         if self.mark_flash.isVisible():
@@ -761,7 +797,16 @@ class MainWindow(QMainWindow):
         self.ref_viewer.set_image(img)
         state = {PICK: f"<span style='color:{theme.PASS}'>✓</span>",
                  REJECT: f"<span style='color:{theme.FAIL}'>✗</span>"}.get(ref.state, "")
-        self.ref_label.setText(f"<span style='color:{theme.DIM}'>{tr('기준')}</span> &nbsp;{ref.stem} {state}")
+        stars = f" &nbsp;<span style='color:{theme.ACCENT}'>{'★' * ref.rating}</span>" if ref.rating else ""
+        rel = self._rel_sharp(ref)
+        sharp = ""
+        if rel is not None:
+            filled = round(rel * 10)
+            sharp = (f" &nbsp;<span style='color:{theme.DIM};font-size:13px'>{tr('선명도')}</span> "
+                     f"<span style='color:{theme.red_to_green(rel)};font-size:12px'>{'▮' * filled}</span>"
+                     f"<span style='color:{theme.FAINT};font-size:12px'>{'▯' * (10 - filled)}</span>"
+                     f"<span style='color:{theme.red_to_green(rel)};font-size:13px'> {rel * 100:.0f}%</span>")
+        self.ref_label.setText(f"<span style='color:{theme.DIM}'>{tr('기준')}</span> &nbsp;{ref.stem} {state}{stars}{sharp}")
         self.ref_label.adjustSize()
         self._sync_ref()
 
@@ -875,8 +920,26 @@ class MainWindow(QMainWindow):
 
     def _sharp_done(self, i: int, score: float, aniso: float) -> None:
         self.sharp[i] = (score, aniso)
+        if self._compare:
+            self._show_ref()
+        self.grid.viewport().update()
+        self.strip.viewport().update()
         if i in self.session.group_range():
             self._update_overlay()
+
+    def _rel_sharp(self, photo) -> float | None:
+        """그리드·스트립 막대용: 이 사진의 그룹 안 상대 선명도 (아직 모르면 None)."""
+        s = self.session
+        if not hasattr(self, "_index_of") or len(self._index_of) != len(s.photos):
+            self._index_of = {id(p): i for i, p in enumerate(s.photos)}
+        i = self._index_of.get(id(photo))
+        if i is None or i not in self.sharp:
+            return None
+        rng = s.group_range(s._group_of[i])
+        done = [self.sharp[j][0] for j in rng if j in self.sharp]
+        if len(done) < 2:
+            return None
+        return min(1.0, self.sharp[i][0] / max(max(done), 1e-9))
 
     def _sharp_text(self) -> str:
         """연사 안에서 가장 선명한 컷 대비 선명도: 빨강→초록 막대 + %."""
@@ -886,7 +949,7 @@ class MainWindow(QMainWindow):
         if len(rng) < 2 or len(done) < 2 or s.pos not in self.sharp:
             return ""
         rel = min(1.0, self.sharp[s.pos][0] / max(max(done), 1e-9))
-        color = _red_to_green(rel)
+        color = theme.red_to_green(rel)
         filled = round(rel * 10)
         bar = (f"<span style='color:{color}'>{'▮' * filled}</span>"
                f"<span style='color:{theme.FAINT}'>{'▯' * (10 - filled)}</span>")

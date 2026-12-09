@@ -120,3 +120,14 @@ def apply(app: QApplication) -> None:
         pal.setColor(role, QColor(color))
     app.setPalette(pal)
     app.setStyleSheet(QSS)
+
+
+def red_to_green(t: float) -> str:
+    """0 → 빨강, 0.6 → 앰버, 1 → 초록 (선명도 막대 색)."""
+    stops = [(0.0, (0xe2, 0x60, 0x5c)), (0.6, (0xe3, 0xa3, 0x40)), (1.0, (0x57, 0xc2, 0x7f))]
+    t = max(0.0, min(1.0, t))
+    for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
+        if t <= t1:
+            k = (t - t0) / (t1 - t0)
+            return "#" + "".join(f"{round(a + (b - a) * k):02x}" for a, b in zip(c0, c1))
+    return "#57c27f"

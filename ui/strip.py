@@ -106,6 +106,7 @@ class PhotoDelegate(QStyledItemDelegate):
         self.strip = strip           # True: 필름스트립 (머리줄 + 크기 차등)
         self.source = source         # (사진, 종류) → 읽을 파일 경로
         self.current = None          # 현재 사진 (흰 테두리)
+        self.sharp = None            # 사진 → 그룹 안 상대 선명도(0~1) 또는 None (막대로 표시)
         self.current_group = -1
 
     def is_large(self, index) -> bool:
@@ -196,15 +197,28 @@ class PhotoDelegate(QStyledItemDelegate):
             p.setPen(QPen(QColor(255, 255, 255), 2))
             p.drawRect(body.adjusted(5, 1, -6, -4))
 
-        # 아래 글자: 상태 기호, 별점, 파일 번호
-        p.setFont(QFont(p.font().family(), 9))
-        text_rect = QRect(r.left() + 8, r.bottom() - 19, r.width() - 16, 14)
+        # 선명도 막대: 사진 아래쪽 안에 얇게 (그룹에서 가장 선명한 컷 = 꽉 참)
+        rel = self.sharp(photo) if self.sharp is not None else None
+        if rel is not None:
+            h = 6 if not self.strip else 3
+            back = QRect(inner.left() + 4, inner.bottom() - h - 4, inner.width() - 8, h)
+            p.fillRect(back, QColor(0, 0, 0, 150))
+            p.fillRect(QRect(back.left(), back.top(), max(2, round(back.width() * rel)), h),
+                       QColor(theme.red_to_green(rel)))
+
+        # 아래 글자: 상태 기호, 별점, (그리드) 선명도 %, 파일 번호
+        big = not self.strip
+        p.setFont(QFont(p.font().family(), 12 if big else 9))
+        text_rect = QRect(r.left() + 8, r.bottom() - (24 if big else 19), r.width() - 16, 20 if big else 14)
         mark = {PICK: "✓", REJECT: "✗"}.get(photo.state, "")
         color = {PICK: PASS_COLOR, REJECT: FAIL_COLOR}.get(photo.state, theme.qcolor(theme.DIM))
         p.setPen(color)
         p.drawText(text_rect, Qt.AlignLeft | Qt.AlignVCenter, f"{mark} {'★' * photo.rating}")
         p.setPen(theme.qcolor(theme.FAINT))
-        p.drawText(text_rect, Qt.AlignRight | Qt.AlignVCenter, photo.stem[-4:])
+        right = photo.stem[-4:]
+        if big and rel is not None:
+            right = f"{rel * 100:.0f}%{' ◆' if rel >= 0.995 else ''}   " + right
+        p.drawText(text_rect, Qt.AlignRight | Qt.AlignVCenter, right)
         p.restore()
 
 
