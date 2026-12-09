@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 from ui.i18n import tr
+from ui.sizes import SizeCache, human
 
 import shutil
 from pathlib import Path
@@ -65,9 +66,10 @@ def _places() -> list[tuple[str, Path]]:
 class _DbMarkDelegate(QStyledItemDelegate):
     """컬럼 보기에서 셀렉 DB가 있는 폴더 이름 오른쪽에 호박색 점."""
 
-    def __init__(self, fs: QFileSystemModel, parent=None):
+    def __init__(self, fs: QFileSystemModel, sizes, parent=None):
         super().__init__(parent)
         self.fs = fs
+        self.sizes = sizes                    # 폴더 용량 (오른쪽에 흐리게)
         self._known: dict[str, bool] = {}
 
     def forget(self, path: str) -> None:
@@ -78,8 +80,30 @@ class _DbMarkDelegate(QStyledItemDelegate):
             self._known[path] = any((Path(path) / n).exists() for n in (DB_NAME, *OLD_DB_NAMES))
         return self._known[path]
 
+    def _size_text(self, index: QModelIndex) -> str:
+        path = self.fs.filePath(index)
+        if not self.fs.isDir(index):
+            return human(self.fs.size(index))
+        n = self.sizes.get(path)
+        return "…" if n is None else human(n)
+
+    def initStyleOption(self, option, index: QModelIndex) -> None:
+        super().initStyleOption(option, index)
+        # 이름이 길면 용량 글씨와 겹치지 않게 미리 줄임
+        reserve = option.fontMetrics.horizontalAdvance(self._size_text(index)) + 48 + option.decorationSize.width()
+        option.text = option.fontMetrics.elidedText(option.text, Qt.ElideRight, max(40, option.rect.width() - reserve))
+
     def paint(self, p: QPainter, option, index: QModelIndex) -> None:
         super().paint(p, option, index)
+        text = self._size_text(index)
+        p.save()
+        f = option.font
+        f.setPointSizeF(f.pointSizeF() * 0.85)
+        p.setFont(f)
+        p.setPen(theme.qcolor(theme.FAINT))
+        r = option.rect.adjusted(0, 0, -34, 0)                         # ● 와 ▸ 자리 비우기
+        p.drawText(r, Qt.AlignRight | Qt.AlignVCenter, text)
+        p.restore()
         if self.has_db(self.fs.filePath(index)):
             p.save()
             p.setRenderHint(QPainter.Antialiasing)
@@ -178,7 +202,10 @@ class HomeWindow(QMainWindow):
         self.columns.setModel(self.fs)
         self.columns.setColumnWidths([220] * 24)
         self.columns.setResizeGripsVisible(False)
-        self.mark = _DbMarkDelegate(self.fs, self.columns)
+        self.sizes = SizeCache(self)
+        self.mark = _DbMarkDelegate(self.fs, self.sizes, self.columns)
+        self.sizes.ready.connect(lambda *_: self.columns.viewport().update())
+        self.sizes.ready.connect(self._size_ready)
         self.columns.setItemDelegate(self.mark)
 
         # ===== 선택한 폴더 (정보 패널) =====
@@ -427,6 +454,10 @@ class HomeWindow(QMainWindow):
             self.config.save()
         self.refresh_panel()
 
+    def _size_ready(self, path: str, _size) -> None:
+        if self.folder is not None and str(self.folder) == path:
+            self.refresh_panel()
+
     def refresh_panel(self) -> None:
         f = self.folder
         busy = self.job is not None
@@ -456,8 +487,17 @@ class HomeWindow(QMainWindow):
         def row(key: str, value: str) -> str:
             return (f"<tr><td style='color:{theme.FAINT}; padding:2px 14px 2px 0'>{key}</td>"
                     f"<td style='padding:2px 0'>{value}</td></tr>")
-        files = tr("RAW {n}장", n=nef) + (tr(", JPG {n}장", n=jpg) if jpg else "") if nef else tr("JPG {n}장", n=jpg)
+        files = (tr("RAW {n}장", n=nef) + (tr(", JPG {n}장", n=jpg) if jpg else "") if nef
+                 else tr("JPG {n}장", n=jpg) if jpg else "—")
         rows = [row(tr("파일"), files)]
+        size = self.sizes.get(str(f))
+        try:
+            free = human(shutil.disk_usage(f).free)
+        except OSError:
+            free = "?"
+        rows.append(row(tr("용량"), (human(size) if size is not None else "…")
+                        + f"<span style='color:{theme.DIM}'> &nbsp;·&nbsp; " + tr("디스크 여유 {free}", free=free)
+                        + "</span>"))
         if s.has_db:
             done = s.total - s.undecided
             pct = round(done / s.total * 100) if s.total else 0
@@ -548,6 +588,9 @@ class HomeWindow(QMainWindow):
         self.bar.hide()
         self.btn_cancel.hide()
         self._update_cache_label()
+        self.sizes.forget(str(self.folder) if self.folder else "")   # 지우거나 옮겼으면 용량 다시 재기
+        if self.folder is None:
+            self.sizes.forget("")
         self.refresh_panel()
 
     def _on_done(self, result) -> None:

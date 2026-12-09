@@ -200,4 +200,5 @@ EN: dict[str, str] = {
     "파일에 별점·태그": "Write to files",
     "예전 별점·태그 {n}장을 사진 파일에 쓰는 중…": "Writing earlier ratings and tags of {n} photos into the files…",
     "별점·태그 {n}장을 사진 파일에 썼어요 — 라이트룸에서 보여요": "Wrote ratings and tags of {n} photos into the files — Lightroom can see them",
+    "용량": "Size", "디스크 여유 {free}": "{free} free on disk",
 }
