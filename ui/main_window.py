@@ -41,6 +41,7 @@ from ui.focus import FocusWorker
 from ui.sounds import Sounds
 from ui.metawriter import MetaWriter
 from ui.overview import OverviewBar
+from ui.keyhelp import KeyboardHelp
 from core.focus import af_raw_box, oriented_point
 
 # 꾹 누르고 있어도 반복되면 안 되는 동작 (실수로 여러 장 셀렉 방지)
@@ -208,9 +209,7 @@ class MainWindow(QMainWindow):
         self.guide.setTextFormat(Qt.RichText)
         self.guide.linkActivated.connect(self._guide_clicked)
         self.guide.setStyleSheet(f"background: rgba(24,24,24,215); color: {theme.TEXT}; border-radius: 6px; padding: 8px 12px; font-size: 12px;")
-        self.help = QLabel(HELP if LANG() == "ko" else HELP_EN, self.stack)
-        self.help.setStyleSheet(f"background: rgba(24,24,24,240); color: {theme.TEXT}; padding: 18px 22px;"
-                                "border-radius: 8px; font-size: 14px;")
+        self.help = KeyboardHelp(self.stack)           # H: 키보드 모양 도움말
         self.help.hide()
         self.flash = QLabel(self.stack)               # 잠깐 뜨는 알림
         self.flash.setStyleSheet(f"background: rgba(30,30,30,235); color: {theme.TEXT}; padding: 9px 16px;"
@@ -759,7 +758,7 @@ class MainWindow(QMainWindow):
         self.zoom_label.move(self.viewer.width() - self.zoom_label.width() - 12, 12)
         self.edge_hint.setGeometry(self.viewer.width() - _EdgeHint.WIDTH, 0, _EdgeHint.WIDTH, self.viewer.height())
         if self.help.isVisible():
-            self.help.adjustSize()
+            self.help.fit_to(self.stack.width(), self.stack.height())
             self.help.move((self.stack.width() - self.help.width()) // 2,
                            (self.stack.height() - self.help.height()) // 2)
         if self.flash.isVisible():

@@ -209,4 +209,13 @@ EN: dict[str, str] = {
     "Finder에서 열기": "Show in Finder", "탐색기에서 열기": "Show in Explorer",
     "셀렉 완료": "Culled", "셀렉할 것 {s}": "{s} left to cull",
     "⚑ 셀렉 완료로 표시": "⚑ Mark as culled", "셀렉 완료 표시 해제": "Unmark culled",
+    " + 영상 {n}": " + {n} videos",
+    "★1": "★1", "★2": "★2", "★3": "★3", "★4": "★4", "★5": "★5", "별점 지움": "No stars",
+    "축소": "Zoom out", "확대": "Zoom in", "정보": "Info", "키·설정": "Keys", "◀ 사진": "◀ Photo",
+    "AF 100%": "AF 100%", "사진 ▶": "Photo ▶", "나머지 Fail": "Rest Fail", "맞춤 ↔ 100%": "Fit ↔ 100%",
+    "이전·다음 그룹": "Previous·next burst", "빠른 태그 (이 사진)": "Quick tag (this photo)",
+    "빠른 태그 (그룹 전체)": "Quick tag (whole burst)", "새 태그  ·  ⇧Enter 그룹 전체": "New tag  ·  ⇧Enter whole burst",
+    "저장하고 닫기": "Save and close", "휠": "Wheel", "사진 넘기기": "Browse photos",
+    "가로 휠 / {alt}휠": "Side wheel / {alt}wheel", "확대·축소": "Zoom", "드래그": "Drag", "움직이기": "Pan",
+    "스트립·막대 클릭": "Click strip / bar", "그 사진으로": "Jump there", "왼손 키   ·   H 닫기": "Left-hand keys   ·   H to close",
 }

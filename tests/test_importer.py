@@ -119,3 +119,22 @@ def test_reimport_finds_folder_with_event_name(tmp_path):
     again = plan_import(card, hdd, photos)          # 이름을 다시 안 적어도
     assert again.days[0].folder_name == "25-06-14 르망"
     assert again.total_files == 0
+
+
+def test_videos_are_copied_whole(tmp_path):
+    import os
+    from datetime import datetime
+    from core.importer import plan_import, read_source, run_import
+    card = tmp_path / "card" / "DCIM" / "100NIKON"
+    card.mkdir(parents=True)
+    v = card / "DSC_0010.MOV"
+    v.write_bytes(b"x" * 1000)
+    t = datetime(2026, 12, 1, 15, 0).timestamp()
+    os.utime(v, (t, t))
+    items = read_source(tmp_path / "card", runner=lambda paths: [])
+    assert len(items) == 1 and items[0].video == v
+    plan = plan_import(tmp_path / "card", tmp_path / "hdd", items)
+    assert plan.days[0].videos == 1 and plan.days[0].photos == 0
+    copied, problems = run_import(plan)
+    assert copied == 1 and not problems
+    assert (tmp_path / "hdd" / "26-12-01" / "DSC_0010.MOV").stat().st_size == 1000

@@ -82,7 +82,8 @@ class ImportDialog(QDialog):
         self.table.blockSignals(True)
         self.table.setRowCount(len(self.plan.days))
         for r, d in enumerate(self.plan.days):
-            cells = [f"{d.day:%Y-%m-%d} {_weekday(d.day)}", d.folder_name, str(d.photos),
+            cells = [f"{d.day:%Y-%m-%d} {_weekday(d.day)}", d.folder_name,
+                     str(d.photos) + (tr(" + 영상 {n}", n=d.videos) if d.videos else ""),
                      str(len(d.tasks)), str(d.skipped) if d.skipped else "", str(d.renamed) if d.renamed else ""]
             for c, text in enumerate(cells):
                 item = QTableWidgetItem(text)

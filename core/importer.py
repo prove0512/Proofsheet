@@ -10,6 +10,8 @@
   중간에 끊겨도 반쯤 복사된 파일이 진짜 이름으로 남지 않는다.
 - 같은 이름·같은 크기 파일이 날짜 폴더에 이미 있으면(이미 가져온 사진) 건너뛴다.
   RAW/Pass 처럼 이미 정리된 하위 폴더 안에 있어도 알아본다.
+- 영상(MOV·MP4 …)도 같은 날짜 폴더로 통째로 복사한다. 셀렉·마무리에서는 건드리지 않는다.
+  (TODO: 영상 셀렉 — TODO.md)
 - 같은 이름인데 다른 사진이면(카메라 번호가 9999 넘어 한 바퀴 돈 경우 등)
   NEF·JPEG 짝을 같이 DSC_0001_2 처럼 이름을 바꿔서 복사한다 (덮어쓰지 않음).
 """
@@ -24,6 +26,8 @@ from pathlib import Path
 from core.exif import fill_exif, run_exiftool
 from core.models import Photo
 from core.scanner import JPEG_EXTS, MANAGED_DIRS, RAW_EXTS, scan_folder
+
+VIDEO_EXTS = {".mov", ".mp4", ".m4v", ".avi", ".mts", ".m2ts", ".mkv", ".nev", ".r3d", ".crm", ".braw"}
 
 DEFAULT_FORMAT = "%y-%m-%d"        # 26-12-01
 DEFAULT_DAY_START = 4              # 새벽 4시 전에 찍은 건 전날로
@@ -45,6 +49,7 @@ class DayPlan:
     day: date
     folder_name: str                 # 화면에서 고칠 수 있음 (이벤트 이름 붙이기)
     photos: int = 0                  # 사진(쌍) 수
+    videos: int = 0                  # 영상 수
     tasks: list[CopyTask] = field(default_factory=list)
     skipped: int = 0                 # 이미 있는 파일 수
     renamed: int = 0                 # 이름이 겹쳐서 바꾼 사진 수
@@ -70,18 +75,26 @@ def _image_dirs(source: Path) -> list[Path]:
     dirs = []
     for d, subdirs, files in os.walk(source):
         subdirs[:] = sorted(s for s in subdirs if not s.startswith("."))
-        if any(Path(f).suffix.lower() in RAW_EXTS | JPEG_EXTS for f in files if not f.startswith(".")):
+        if any(Path(f).suffix.lower() in RAW_EXTS | JPEG_EXTS | VIDEO_EXTS for f in files if not f.startswith(".")):
             dirs.append(Path(d))
     return dirs
 
 
 def read_source(source: Path, runner=run_exiftool, progress=None) -> list[Photo]:
     """카드의 모든 사진(NEF·JPEG 짝)을 촬영 시각과 함께 읽는다."""
-    photos = [p for d in _image_dirs(source) for p in scan_folder(d)]
+    dirs = _image_dirs(source)
+    photos = [p for d in dirs for p in scan_folder(d)]
     fill_exif(photos, runner=runner, progress=progress)
     for p in photos:
         if p.taken_at is None:      # EXIF 시각이 없으면 파일 수정 시각으로 대신
             p.taken_at = datetime.fromtimestamp(p.main_file.stat().st_mtime)
+    # 영상: 촬영이 끝난 시각(파일 수정 시각)으로 날짜를 정해 같이 가져간다
+    for d in dirs:
+        for f in sorted(d.iterdir()):
+            if f.suffix.lower() in VIDEO_EXTS and not f.name.startswith(".") and f.is_file():
+                v = Photo(stem=f.stem, taken_at=datetime.fromtimestamp(f.stat().st_mtime))
+                v.video = f
+                photos.append(v)
     return photos
 
 
@@ -116,13 +129,14 @@ def plan_import(source: Path, dest_root: Path, photos: list[Photo],
     days = []
     for day, items in sorted(by_day.items()):
         name = (folder_names or {}).get(day) or existing_day_folder(dest_root, day.strftime(fmt))
-        plan = DayPlan(day=day, folder_name=name, photos=len(items))
+        n_video = sum(1 for p in items if getattr(p, "video", None) is not None)
+        plan = DayPlan(day=day, folder_name=name, photos=len(items) - n_video, videos=n_video)
         target = dest_root / name
         existing = _existing_files(target)
         planned: set[str] = set()
 
         for p in items:
-            files = [f for f in (p.nef, p.jpeg) if f is not None]
+            files = [f for f in (p.nef, p.jpeg, getattr(p, "video", None)) if f is not None]
             sizes = {f: f.stat().st_size for f in files}
             # 이 사진의 파일이 전부 같은 크기로 이미 있으면 → 이미 가져온 사진
             if all(existing.get(f.name.lower()) == sizes[f] for f in files):
