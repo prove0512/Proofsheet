@@ -8,27 +8,39 @@ from __future__ import annotations
 import queue
 
 import numpy as np
-from PySide6.QtCore import QRect, QThread, Signal
+from PySide6.QtCore import QRect, QSize, QThread, Signal
 from PySide6.QtGui import QImage, QImageReader
 
-from core.focus import measure_box, sharpness
+from core.focus import point_box, sharpness, subject_sharpness
+
+
+def _gray(img: QImage) -> np.ndarray:
+    img = img.convertToFormat(QImage.Format_Grayscale8)
+    bpl = img.bytesPerLine()
+    a = np.frombuffer(img.constBits(), dtype=np.uint8, count=bpl * img.height()).reshape(img.height(), bpl)
+    return a[:, : img.width()].copy()
 
 
 def measure(path: str, meta: dict) -> tuple[float, float] | None:
+    """(피사체 선명도, 흔들림 의심도)."""
     reader = QImageReader(path)
     reader.setAutoTransform(False)                 # AF 좌표는 회전 전 기준
     size = reader.size()
     if not size.isValid():
         return None
-    x, y, w, h = measure_box(meta, size.width(), size.height())
-    reader.setClipRect(QRect(x, y, w, h))
+    W, H = size.width(), size.height()
+    box = point_box(meta, W, H)
+    if box is not None:                            # AF 점 주변만, 원본 해상도로
+        reader.setClipRect(QRect(*box))
+        tile, top = 24, 0.10
+    else:                                          # 사진 전체에서 가장 선명한 곳 찾기 (절반 해상도)
+        reader.setScaledSize(QSize(W // 2, H // 2))
+        tile, top = 32, 0.03
     img = reader.read()
     if img.isNull():
         return None
-    img = img.convertToFormat(QImage.Format_Grayscale8)
-    bpl = img.bytesPerLine()
-    a = np.frombuffer(img.constBits(), dtype=np.uint8, count=bpl * img.height()).reshape(img.height(), bpl)
-    return sharpness(a[:, : img.width()])
+    g = _gray(img)
+    return subject_sharpness(g, tile=tile, top=top), sharpness(g)[1]
 
 
 class FocusWorker(QThread):
