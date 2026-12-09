@@ -151,7 +151,16 @@ class MainWindow(QMainWindow):
         gl.setContentsMargins(0, 0, 0, 0)
         gl.setSpacing(0)
         gl.addWidget(self.grid_title)
-        gl.addWidget(self.grid, 1)
+        self.grid_focus = ImageView()                 # 그리드 왼쪽: 지금 사진 크게 (3장 이상일 때)
+        self.grid_focus.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.grid_focus.hide()
+        self.grid_focus.setFrameShape(QFrame.NoFrame)
+        grow = QHBoxLayout()
+        grow.setContentsMargins(0, 0, 0, 0)
+        grow.setSpacing(0)
+        grow.addWidget(self.grid_focus, 3)
+        grow.addWidget(self.grid, 2)
+        gl.addLayout(grow, 1)
         self.ref_viewer = ImageView()                 # A/B 비교 왼쪽 (W)
         self.ref_viewer.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.ref_viewer.hide()
@@ -163,6 +172,9 @@ class MainWindow(QMainWindow):
         vl = QHBoxLayout(self.view_page)
         vl.setContentsMargins(0, 0, 0, 0)
         vl.setSpacing(2)
+        self.view_page.setObjectName("viewpage")          # 비교 화면 가운데 틈을 어둡게
+        self.view_page.setAttribute(Qt.WA_StyledBackground)
+        self.view_page.setStyleSheet(f"QWidget#viewpage {{ background: {theme.BASE}; }}")
         vl.addWidget(self.ref_viewer, 1)
         vl.addWidget(self.viewer, 1)
         self.stack = QStackedWidget()
@@ -433,6 +445,7 @@ class MainWindow(QMainWindow):
                 self._set_compare(False)
             self.stack.setCurrentWidget(self.view_page if self.stack.currentWidget() is self.grid_page
                                         else self.grid_page)
+            self._update_grid_focus()
             QTimer.singleShot(0, self._place_overlays)
             self._shown_group = -1
         elif action == "toggle_tagbar":
@@ -567,6 +580,20 @@ class MainWindow(QMainWindow):
         self._scope_img = img
         self._update_scopes()
         self._request_full_if_zoomed()
+        self._update_grid_focus(img)
+
+    def _update_grid_focus(self, img=None) -> None:
+        """그리드에서 지금 사진을 왼쪽에 크게. 2장 이하 그룹은 그리드만으로 충분히 커서 생략."""
+        s = self.session
+        show = self.stack.currentWidget() is self.grid_page and s.burst is not None and len(s.burst) >= 3
+        if show != self.grid_focus.isVisible():
+            self.grid_focus.setVisible(show)
+            QTimer.singleShot(0, self._place_overlays)
+        if show:
+            if img is None:
+                path = self.source(s.current, "display")
+                img = self.cache.get("display", path) or self.cache.get("grid", self.source(s.current, "grid"))
+            self.grid_focus.set_image(img)
 
     def _update_scopes(self, force: bool = False) -> None:
         """스코프 갱신 예약: 휠로 빠르게 넘길 땐 멈춘 사진에서만 계산 (80ms 동안 입력이 없으면)."""
@@ -699,7 +726,10 @@ class MainWindow(QMainWindow):
 
     def _place_overlays(self) -> None:
         # 사진 화면이면 (비교 중이면 오른쪽) 사진 위에, 그리드면 그리드 위에
-        area = self.viewer if self.stack.currentWidget() is self.view_page else self.grid
+        if self.stack.currentWidget() is self.view_page:
+            area = self.viewer
+        else:
+            area = self.grid_focus if self.grid_focus.isVisible() else self.grid
         o = area.mapTo(self.stack, QPoint(0, 0))
         w, h = area.width(), area.height()
         self.overlay.adjustSize()
